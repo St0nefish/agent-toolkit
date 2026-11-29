@@ -456,6 +456,238 @@ git_clean() {
   [[ $rc -eq 1 ]] # 1 = no such key; 0 = a key matched; 128 = not a repo / error
 }
 
+# ---------- state-checked deletes ----------
+# A top-level ASK whose every danger id is in DEMOTE_IDS, and for which the
+# engine produced d items (see dshape in engine.jq), is demoted to PASS (never
+# to allow) when the repository state shows that nothing would be lost. Every
+# probe failure, timeout or unexpected output keeps the ASK. Probes read the
+# repository only: global/system config is ignored, the repo-local config must
+# pass git_clean, and fsmonitor and optional index locks are off.
+DEMOTE_IDS=" git-branch-force-delete git-worktree-remove-force "
+PROBE_DEADLINE=5 # seconds since start; each probe call is bounded by PTO too
+PTO=()
+command -v timeout >/dev/null 2>&1 && PTO=(timeout 2)
+
+pgit() { # pgit DIR ARGS... — one read-only git call in DIR
+  ((SECONDS < PROBE_DEADLINE)) || return 125
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 \
+    "${PTO[@]}" git --no-pager -c core.fsmonitor=false -C "$@" </dev/null 2>/dev/null
+}
+
+declare -A CLEAN_OK=() COMMON=()
+repo_ok() { # repo_ok DIR — git_clean (bounded by PTO) and no grafts file, cached per
+  # directory; COMMON[DIR] is its common git dir.
+  local -a TO=("${PTO[@]}")
+  local c
+  [[ -n "${CLEAN_OK[$1]:-}" ]] && return 0
+  ((SECONDS < PROBE_DEADLINE)) && git_clean "$1" || return 1
+  # Grafts rewrite history for every reader (replace refs are off in pgit).
+  c=$(pgit "$1" rev-parse --path-format=absolute --git-common-dir) && [[ "$c" == /* && ! -e "$c/info/grafts" ]] || return 1
+  CLEAN_OK[$1]=1 COMMON[$1]="$c"
+}
+
+# load_wts DIR — the worktrees of DIR's repository (index 0 is the main one):
+# WT_PATH, WT_REAL (realpath -m), WT_BRANCH (full ref or ""), WT_HEAD, WT_FLAG
+# (bare/locked/prunable/detached words seen). Non-zero on any failure.
+load_wts() {
+  local -a f=()
+  local x i=-1
+  WT_PATH=() WT_REAL=() WT_BRANCH=() WT_HEAD=() WT_FLAG=()
+  mapfile -d '' -t f < <(
+    pgit "$1" worktree list --porcelain -z
+    printf 'rc=%s\0' "$?"
+  )
+  [[ "${f[-1]:-}" == rc=0 ]] || return 1
+  unset 'f[-1]'
+  for x in "${f[@]}"; do
+    case "$x" in
+      "worktree "*)
+        i=$((i + 1))
+        WT_PATH[i]="${x#worktree }" WT_BRANCH[i]="" WT_HEAD[i]="" WT_FLAG[i]=" "
+        ;;
+      "") ;;
+      *)
+        ((i >= 0)) || return 1
+        case "$x" in
+          "HEAD "*) WT_HEAD[i]="${x#HEAD }" ;;
+          "branch "*) WT_BRANCH[i]="${x#branch }" ;;
+          *) WT_FLAG[i]+="${x%% *} " ;;
+        esac
+        ;;
+    esac
+  done
+  ((i >= 0)) || return 1
+  [[ "${WT_PATH[0]}" == /* ]] || return 1
+  mapfile -d '' -t WT_REAL < <("${TO[@]}" realpath -m -z -- "${WT_PATH[@]}" 2>/dev/null)
+  [[ ${#WT_REAL[@]} -eq ${#WT_PATH[@]} ]]
+}
+
+# default_branch DIR — DEF: origin/HEAD's branch, else master or main when
+# exactly one of them exists. Non-zero when neither can be told.
+default_branch() {
+  local r
+  DEF=""
+  if r=$(pgit "$1" symbolic-ref -q refs/remotes/origin/HEAD) && [[ "$r" == refs/remotes/origin/?* ]]; then
+    DEF="${r#refs/remotes/origin/}"
+  else
+    r=$(pgit "$1" for-each-ref --format='%(refname)' refs/heads/master refs/heads/main) || return 1
+    [[ "$r" == refs/heads/master || "$r" == refs/heads/main ]] && DEF="${r#refs/heads/}"
+  fi
+  [[ -n "$DEF" ]]
+}
+
+# tip_safe DIR SHA [NAME] — no commit of SHA exists only locally: (a) it is an
+# ancestor of the default branch, (b) a remote-tracking ref contains it, or
+# (c) NAME's upstream is a remote-tracking ref that is [gone].
+tip_safe() {
+  local r
+  [[ "$2" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 1
+  if default_branch "$1" && pgit "$1" rev-parse -q --verify "refs/heads/$DEF^{commit}" >/dev/null &&
+    pgit "$1" merge-base --is-ancestor "$2" "refs/heads/$DEF"; then
+    return 0
+  fi
+  r=$(pgit "$1" for-each-ref --count=1 --contains "$2" --format='%(refname)' refs/remotes/) && [[ "$r" == refs/remotes/?* ]] && return 0
+  [[ -n "${3:-}" ]] || return 1
+  r=$(pgit "$1" for-each-ref --format='%(refname)%09%(upstream)%09%(upstream:track)' "refs/heads/$3") || return 1
+  [[ "$r" == "refs/heads/$3"$'\t'refs/remotes/?*$'\t[gone]' ]]
+}
+
+# branch_safe DIR NAME — `git -C DIR branch -D NAME` loses no commit: NAME is a
+# valid branch other than the default, checked out in no worktree (except one
+# this command removes first, after its own probe), and its tip passes tip_safe.
+branch_safe() {
+  local sha i
+  [[ "$2" =~ ^[A-Za-z0-9_][A-Za-z0-9._/+-]*$ && "$2" != HEAD ]] || return 1
+  repo_ok "$1" || return 1
+  pgit "$1" check-ref-format "refs/heads/$2" || return 1
+  default_branch "$1" && [[ "$2" != "$DEF" ]] || return 1
+  load_wts "$1" || return 1
+  for i in "${!WT_PATH[@]}"; do
+    if [[ "${WT_BRANCH[i]}" == "refs/heads/$2" ]]; then
+      [[ "$REMOVED" == *$'\n'"${WT_REAL[i]}"$'\n'* ]] || return 1
+    fi
+  done
+  sha=$(pgit "$1" rev-parse -q --verify "refs/heads/$2^{commit}") || return 1
+  tip_safe "$1" "$sha" "$2"
+}
+
+# worktree_safe DIR PATH — `git -C DIR worktree remove --force PATH` loses
+# nothing. git matches PATH as a unique suffix of a worktree path first, then
+# by real path, so every worktree either way would pick must be: linked (not
+# the main one, not bare), unlocked, present, free of submodules, with no
+# staged or modified tracked file and no untracked entry other than a
+# symlink, and on a branch whose tip passes tip_safe (or a detached HEAD that
+# does).
+worktree_safe() {
+  local abs real i n w name sha lt lp rc
+  local -a st=() cand=()
+  repo_ok "$1" || return 1
+  load_wts "$1" || return 1
+  if [[ "$2" == /* ]]; then abs="$2"; else abs="$1/$2"; fi
+  real=$("${TO[@]}" realpath -m -- "$abs" 2>/dev/null) && [[ "$real" == /* ]] || return 1
+  lt="${2,,}"
+  for i in "${!WT_PATH[@]}"; do
+    lp="${WT_PATH[i],,}"
+    if [[ "${WT_REAL[i]}" == "$real" || "$lp" == "$lt" || "$lp" == */"$lt" || "${WT_REAL[i],,}" == */"$lt" ]]; then
+      cand+=("$i")
+    fi
+  done
+  ((${#cand[@]} > 0)) || return 1
+  for i in "${cand[@]}"; do
+    ((i > 0)) || return 1
+    [[ "${WT_FLAG[i]}" != *" bare "* && "${WT_FLAG[i]}" != *" locked "* && "${WT_FLAG[i]}" != *" prunable "* ]] || return 1
+    w="${WT_REAL[i]}"
+    [[ -d "$w" && ! -L "$w" && ! -e "$w/.gitmodules" ]] || return 1
+    repo_ok "$w" || return 1
+    # PATH must be the top of a worktree of the same repository: a missing or
+    # altered .git file would make git read a parent or another repository.
+    [[ "${COMMON[$w]}" == "${COMMON[$1]}" ]] || return 1
+    [[ "$(pgit "$w" rev-parse --show-toplevel)" == "$w" ]] || return 1
+    st=()
+    mapfile -d '' -t st < <(
+      pgit "$w" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none
+      printf 'rc=%s\0' "$?"
+    )
+    [[ "${st[-1]:-}" == rc=0 ]] || return 1
+    unset 'st[-1]'
+    for n in "${st[@]}"; do
+      [[ "$n" == "?? "?* ]] || return 1
+      [[ -L "$w/${n#\?\? }" ]] || return 1
+    done
+    # assume-unchanged (lowercase tag) and skip-worktree (S) entries hide
+    # local edits from status.
+    n=$(pgit "$w" ls-files -v) || return 1
+    rc=0
+    grep -qE "^([a-z]|S) " <<<"$n" || rc=$?
+    [[ $rc == 1 ]] || return 1 # 1 = no such entry; 0 = found; other = grep failed
+    if [[ -n "${WT_BRANCH[i]}" ]]; then
+      [[ "${WT_BRANCH[i]}" == refs/heads/?* ]] || return 1
+      name="${WT_BRANCH[i]#refs/heads/}"
+      sha=$(pgit "$1" rev-parse -q --verify "refs/heads/$name^{commit}") || return 1
+      tip_safe "$1" "$sha" "$name" || return 1
+    else
+      tip_safe "$1" "${WT_HEAD[i]}" || return 1
+    fi
+    REMOVED+="$w"$'\n'
+  done
+  return 0
+}
+
+# demote_deletes — RES holds a top-level ASK. Sets RES[0]=PASS and returns 0
+# only if every danger id is demotable, the engine sent d items, and each
+# probes safe in order (a worktree removed earlier frees its branch).
+demote_deletes() {
+  local i item ids=0 v rest kind force dir t
+  local -a ds=() fld=()
+  ((${#PTO[@]} > 0)) || return 1
+  command -v git >/dev/null 2>&1 && command -v realpath >/dev/null 2>&1 || return 1
+  for v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT \
+    GIT_REPLACE_REF_BASE GIT_GRAFT_FILE; do
+    [[ -z "${!v:-}" ]] || return 1
+  done
+  for ((i = 4; i < ${#RES[@]}; i++)); do
+    item="${RES[i]}"
+    case "${item%%$'\t'*}" in
+      i)
+        [[ "$DEMOTE_IDS" == *" ${item#*$'\t'} "* ]] || return 1
+        ids=$((ids + 1))
+        ;;
+      d) ds+=("${item#*$'\t'}") ;;
+    esac
+  done
+  ((ids > 0 && ${#ds[@]} > 0)) || return 1
+  REMOVED=$'\n'
+  for item in "${ds[@]}"; do
+    fld=()
+    rest="$item"
+    while [[ "$rest" == *$'\t'* ]]; do
+      fld+=("${rest%%$'\t'*}")
+      rest="${rest#*$'\t'}"
+    done
+    fld+=("$rest")
+    ((${#fld[@]} >= 4)) || return 1
+    kind="${fld[0]}" force="${fld[1]}" dir="${fld[2]}"
+    [[ "$dir" == /* ]] || return 1
+    case "$kind" in
+      branch)
+        for t in "${fld[@]:3}"; do
+          branch_safe "$dir" "$t" || return 1
+        done
+        ;;
+      worktree)
+        [[ "$force" == 1 && ${#fld[@]} -eq 4 ]] || return 1
+        worktree_safe "$dir" "${fld[3]}" || return 1
+        ;;
+      *) return 1 ;;
+    esac
+  done
+  [[ -n "${PM_GATE_DEBUG:-}" ]] && printf 'demoted: %s\n' "${RES[1]}" >&2
+  RES[0]=PASS
+  return 0
+}
+
 emit() { # emit HOOK_JSON AUDIT_JSON
   audit_write "$2"
   printf '%s\n' "$1"
@@ -494,7 +726,10 @@ fi
 unset _ops
 classify "$CMD" 0 || exit 0
 case "${RES[0]}" in
-  ASK | DENY) emit "${RES[2]}" "${RES[3]}" ;;
+  DENY) emit "${RES[2]}" "${RES[3]}" ;;
+  # A demoted ASK continues as a PASS: its payloads and write targets are
+  # still checked below.
+  ASK) demote_deletes || emit "${RES[2]}" "${RES[3]}" ;;
 esac
 split_extras 0 0
 

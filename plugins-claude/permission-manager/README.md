@@ -10,7 +10,9 @@ classifier) and stays silent for everything else.
 | ask | any command matches a danger rule, the command is too large to analyse (`oversize`), shfmt cannot parse it (`parse-error`), the jq engine failed (`engine-error`), or a passthrough's write targets could not be checked (`write-check`) | `permissionDecision: "ask"` with the reason |
 | passthrough | anything else, including a missing or unsupported dependency | nothing on stdout, exit 0 |
 
-Precedence over all commands in one Bash call: any danger hit asks; otherwise any
+Precedence over all commands in one Bash call: any danger hit asks (except a
+branch or worktree delete that the repository state proves safe, which passes
+through; see "State-checked branch and worktree deletes"); otherwise any
 command that is not provably safe, or any syntax the engine cannot resolve, passes
 through; otherwise the call is allowed. A wrong allow is a bypass and a wrong
 passthrough is only slower, so every uncertainty passes through. The hook never
@@ -144,6 +146,39 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   non-literal `-C`, or git units in more than one directory passes through.
   Other `protocol.*.allow` keys are ignored. A repository that sets
   `core.hooksPath` therefore never gets git allows.
+- **State-checked branch and worktree deletes.** An ask whose every danger id
+  is `git-branch-force-delete` or `git-worktree-remove-force` is demoted to a
+  passthrough (never an allow) when the repository shows that nothing would be
+  lost. The engine stays lexical: for each such unit it reports the kind, the
+  raw `-C` directory, the targets and the number of force flags (extra items
+  tagged `d`), plus every fired rule id (items tagged `i`). It sends `d` items
+  only for a top-level command whose deletes are plain statements or `&&`/`||`
+  operands (`git`, `-C` and literal words only: no wrapper, env prefix, `-c`,
+  `--git-dir`, redirect other than a dup or `/dev/null`, pipe, subshell or
+  substitution), with no unresolved word, no structural non-safety (write
+  redirect, background job, function, `export`) and only allowed (read-only)
+  commands, never `cd`/`pushd`/`popd`, before the last delete. `gate.sh` then
+  probes each in order with read-only git calls (global/system config ignored,
+  `git_clean` on every repository and worktree touched, `core.fsmonitor` and
+  optional locks off, 2 s per call and a 6 s budget; no `GIT_DIR`-style
+  variable may be set):
+  - `git branch -D NAME...`: each NAME is a valid branch name (no `-`, `@`,
+    glob, `..`; `-r` and other options keep the ask) other than the default
+    branch (`origin/HEAD`, else the one of `master`/`main` that exists),
+    checked out in no worktree (except one this command removed earlier, after
+    its own probe), and its tip is an ancestor of the default branch, is
+    contained in a remote-tracking ref, or its upstream is a remote-tracking
+    ref that is `[gone]` (pushed, then deleted by the merge).
+  - `git worktree remove --force PATH`: exactly one force flag (`-f -f`
+    removes locked worktrees); every worktree git could pick (PATH as a unique
+    suffix of a worktree path, then by real path) is linked (not the main one),
+    unlocked, present, has no `.gitmodules`, no staged or modified tracked file,
+    no untracked entry other than a symlink (ignored files are discarded), and
+    its branch tip passes the reachability test above (a detached HEAD must be
+    an ancestor of the default branch or on a remote-tracking ref).
+
+  Any other fired id (`git-branch-delete-force` included), a nested payload,
+  a probe failure or a timeout keeps the ask.
 - **Operator probe.** shfmt encodes operators as integers before v3.14 and as
   strings since. `gate.sh` prepends a fixed five-statement preamble to every
   parse, and `engine.jq` reads the encoding from it, so there is no separate
@@ -256,6 +291,12 @@ A layer file:
   note, so an update that drops a shipped id does not take your file with it.
 - Added allow entries still pass every existing check: resolved words, secret
   paths, redirects, `resolve_check` and `git_clean`.
+- The state-checked demotion keys on the two shipped ids
+  `git-branch-force-delete` and `git-worktree-remove-force`. `disable` either
+  to never ask for that delete; to always ask, even when nothing would be lost,
+  add your own rule (its `owner.name` id is not demotable) matching the same
+  command, for example `{"id": "user.branch-delete", "cmd": ["git"], "sub":
+  ["branch"], "when": [{"has": ["-D"]}], "reason": "..."}`.
 
 Every file is validated (`scripts/validate.jq`): known keys and `version`, the
 sections the layer allows, the id format, regexes that compile, and known clause
@@ -290,7 +331,10 @@ Danger (all ask; there is no deny rule):
   `git-gc-prune-now`, `git-prune`, `git-filter-history`,
   `git-update-ref-delete`, `git-worktree-remove-force`, `git-rebase-exec`,
   `git-config-exec-key`, `git-c-exec-key`. A plain `git push` to any branch,
-  including `master`, is not dangerous.
+  including `master`, is not dangerous. `git-branch-force-delete` and
+  `git-worktree-remove-force` pass through instead when the repository state
+  proves the delete loses nothing (see "State-checked branch and worktree
+  deletes").
 - network/exec checks: `net-pipe-interpreter`, `net-subst-interpreter`,
   `net-download-exec`, `secret-upload`, `secret-pipe-upload`,
   `ssh-local-command`.
