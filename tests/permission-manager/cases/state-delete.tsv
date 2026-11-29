@@ -1,0 +1,70 @@
+# State-checked deletes (fixtures: mk_delete_fixtures in test-gate.sh). An ASK
+# from only git-branch-force-delete / git-worktree-remove-force is demoted to
+# PASS (never ALLOW) when the repository state shows nothing would be lost;
+# any doubt keeps the ASK. Format: see review.tsv.
+# --- branch -D: (a) ancestor of master, (b) on a remote ref, (c) [gone] upstream ---
+PASS	git -C @TMP@/sd/repo branch -D ancestor
+PASS	git -C @TMP@/sd/repo branch -D pushed
+PASS	git -C @TMP@/sd/repo branch -D gone
+PASS	git -C @TMP@/sd/repo branch -D pushed ancestor gone
+PASS	git -C @TMP@/sd/repo branch -Dq gone
+PASS	git -C @TMP@/sd/repo/../repo branch -D -- gone
+PASS	git -C @TMP@/sd -C repo branch -D gone 2>&1
+PASS	git -C @TMP@/sd/repo status && git -C @TMP@/sd/repo branch -D gone
+ASK	git -C @TMP@/sd/repo branch -D unpushed
+ASK	git -C @TMP@/sd/repo branch -D gone unpushed
+ASK	git -C @TMP@/sd/repo branch -D localup
+ASK	git -C @TMP@/sd/repo branch -D master
+ASK	git -C @TMP@/sd/repo branch -D no-such-branch
+ASK	git -C @TMP@/sd/repo branch -D wt-gone
+ASK	git -C @TMP@/sd/repo branch -D 'gon*'
+ASK	git -C @TMP@/sd/repo branch -D -- -gone
+ASK	git -C @TMP@/sd/repo branch -D refs/heads/../gone
+ASK	git -C @TMP@/sd/repo branch -D -r origin/pushed
+ASK	git -C @TMP@/sd/repo branch -D --delete -f gone
+ASK	git -C @TMP@/sd/evil branch -D ancestor
+ASK	git branch -D gone
+ASK	git -C "$R" branch -D gone
+PASS	git -C ~/../sd/repo branch -D gone
+ASK	git -C "~/../sd/repo" branch -D gone
+ASK	git -C @TMP@/sd/repo -c core.pager=less branch -D gone
+ASK	git -C @TMP@/sd/repo --git-dir=x branch -D gone
+ASK	GIT_DIR=@TMP@/sd/evil/.git git -C @TMP@/sd/repo branch -D gone
+ASK	sudo git -C @TMP@/sd/repo branch -D gone
+ASK	cd @TMP@/sd/repo && git branch -D gone
+ASK	git -C @TMP@/sd/repo commit -qm x; git -C @TMP@/sd/repo branch -D gone
+ASK	git -C @TMP@/sd/repo branch -D gone | cat
+ASK	git -C @TMP@/sd/repo branch -D gone &
+ASK	(git -C @TMP@/sd/repo branch -D gone)
+ASK	git() { :; }; git -C @TMP@/sd/repo branch -D gone
+ASK	git -C @TMP@/sd/repo branch -D gone > @TMP@/sd/out.txt
+ASK	bash -c 'git -C @TMP@/sd/repo branch -D gone'
+ASK	git -C @TMP@/sd/repo branch -D gone; git push --delete origin gone
+# --- worktree remove --force ---
+PASS	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone
+PASS	git -C @TMP@/sd/repo worktree remove -f ../wt-gone
+PASS	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/repo/../wt-link
+PASS	git -C @TMP@/sd/repo worktree remove --force wt-gone
+PASS	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-detached
+PASS	git -C @TMP@/sd/repo worktree remove --force '@TMP@/sd/wt space'
+PASS	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone; git -C @TMP@/sd/repo branch -D wt-gone; git pull
+PASS	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone && git -C @TMP@/sd/repo branch -D wt-gone gone
+ASK	git -C @TMP@/sd/repo branch -D wt-gone; git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-dirty
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-staged
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-untracked
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-unpushed
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-detached-local
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-locked
+ASK	git -C @TMP@/sd/repo worktree remove -f -f @TMP@/sd/wt-gone
+ASK	git -C @TMP@/sd/repo worktree remove -ff @TMP@/sd/wt-gone
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/repo
+ASK	git -C @TMP@/sd/repo worktree remove --force .
+ASK	git -C @TMP@/sd/repo worktree remove --force dup
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/no-such-wt
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-*
+ASK	git -C @TMP@/sd/repo worktree remove --force "$WT"
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone; git -C @TMP@/sd/repo branch -D wt-gone; git push --delete origin wt-gone
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-gone; git -C @TMP@/sd/repo branch -D wt-gone unpushed; git pull
+ASK	git -C @TMP@/sd/repo worktree remove --force @TMP@/sd/wt-assume
+ASK	git -C @TMP@/sd/grafted branch -D ancestor

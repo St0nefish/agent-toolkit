@@ -107,6 +107,78 @@ ln -s /usr/share "$TMP/work/sharelink"
 mk_repo "$HOME/.password-store"
 ln -s "$HOME/.ssh" "$TMP/work/sub/sshlink"
 
+# v3.2.2 state-checked deletes (cases/state-delete.tsv reach these as @TMP@/sd/...):
+# a bare "remote" and its clone sd/repo (default branch master, origin/HEAD set),
+# branches in every reachability state, and linked worktrees clean and dirty.
+mk_delete_fixtures() {
+  local sd="$TMP/sd" r="$TMP/sd/repo" b
+  # Commits need an identity; the global config is /dev/null here.
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+  mkdir -p "$sd"
+  git init -q --bare -b master "$sd/remote.git"
+  git clone -q "$sd/remote.git" "$r" 2>/dev/null
+  git -C "$r" symbolic-ref HEAD refs/heads/master
+  printf '*.log\nbuild/\n' >"$r/.gitignore"
+  printf 'a\n' >"$r/a.txt"
+  git -C "$r" add .gitignore a.txt && git -C "$r" commit -qm base
+  git -C "$r" branch ancestor # (a) ancestor of master, no upstream
+  git -C "$r" push -q origin master 2>/dev/null
+  git -C "$r" remote set-head origin master
+  # pushed: its tip is on origin/pushed (b)
+  git -C "$r" checkout -q -b pushed && printf 'p\n' >"$r/p.txt" && git -C "$r" add p.txt && git -C "$r" commit -qm p
+  git -C "$r" push -q -u origin pushed 2>/dev/null
+  # gone / wt-gone: pushed, squash-merged into master, remote branch deleted and pruned (c)
+  for b in gone wt-gone; do
+    git -C "$r" checkout -q -b "$b" master && printf '%s\n' "$b" >"$r/$b.txt" && git -C "$r" add "$b.txt" &&
+      git -C "$r" commit -qm "$b"
+    git -C "$r" push -q -u origin "$b" 2>/dev/null
+    git -C "$r" checkout -q master && git -C "$r" merge -q --squash "$b" >/dev/null && git -C "$r" commit -qm "squash $b"
+    git -C "$r" push -q origin --delete "$b" 2>/dev/null
+  done
+  git -C "$r" push -q origin master 2>/dev/null
+  git -C "$r" fetch -q --prune origin
+  # unpushed: a local-only commit; localup: [gone] upstream that is a local branch
+  git -C "$r" checkout -q -b unpushed master && printf 'u\n' >"$r/u.txt" && git -C "$r" add u.txt && git -C "$r" commit -qm u
+  git -C "$r" checkout -q -b localup master && printf 'l\n' >"$r/l.txt" && git -C "$r" add l.txt && git -C "$r" commit -qm l
+  git -C "$r" config branch.localup.remote . && git -C "$r" config branch.localup.merge refs/heads/nonexistent
+  git -C "$r" checkout -q master
+  # Linked worktrees. wt-gone: ignored file, ignored dir and an untracked symlink only.
+  git -C "$r" worktree add -q "$sd/wt-gone" wt-gone 2>/dev/null
+  printf 'x\n' >"$sd/wt-gone/debug.log" && mkdir -p "$sd/wt-gone/build" && printf 'x\n' >"$sd/wt-gone/build/out"
+  ln -s "$r" "$sd/wt-gone/node_modules"
+  ln -s "$sd/wt-gone" "$sd/wt-link"
+  for b in dirty staged untracked; do
+    git -C "$r" worktree add -q -b "wt-$b" "$sd/wt-$b" origin/pushed 2>/dev/null
+  done
+  printf 'changed\n' >"$sd/wt-dirty/a.txt"
+  printf 'n\n' >"$sd/wt-staged/new.txt" && git -C "$sd/wt-staged" add new.txt
+  printf 'n\n' >"$sd/wt-untracked/notes.txt"
+  # wt-assume: a local edit hidden from status by --assume-unchanged
+  git -C "$r" worktree add -q -b wt-assume "$sd/wt-assume" origin/pushed 2>/dev/null
+  printf "changed\n" >"$sd/wt-assume/a.txt" && git -C "$sd/wt-assume" update-index --assume-unchanged a.txt
+  git -C "$r" worktree add -q -b wt-unpushed "$sd/wt-unpushed" master 2>/dev/null
+  printf 'w\n' >"$sd/wt-unpushed/w.txt" && git -C "$sd/wt-unpushed" add w.txt && git -C "$sd/wt-unpushed" commit -qm w
+  git -C "$r" worktree add -q --detach "$sd/wt-detached" origin/master 2>/dev/null
+  git -C "$r" worktree add -q --detach "$sd/wt-detached-local" unpushed 2>/dev/null
+  git -C "$r" worktree add -q -b wt-locked "$sd/wt-locked" origin/pushed 2>/dev/null
+  git -C "$r" worktree lock "$sd/wt-locked"
+  git -C "$r" worktree add -q -b wt-space "$sd/wt space" origin/pushed 2>/dev/null
+  # Two worktrees ending in /dup: an ambiguous suffix; b/dup is dirty.
+  git -C "$r" worktree add -q -b dup-a "$sd/a/dup" origin/pushed 2>/dev/null
+  git -C "$r" worktree add -q -b dup-b "$sd/b/dup" origin/pushed 2>/dev/null
+  printf 'changed\n' >"$sd/b/dup/p.txt"
+  # A clone whose repo-local config runs a program: never probed past git_clean.
+  git clone -q "$sd/remote.git" "$sd/evil" 2>/dev/null
+  git -C "$sd/evil" branch -q --no-track ancestor origin/master
+  git config --file "$sd/evil/.git/config" core.fsmonitor "touch $CANARY"
+  # A clone with a grafts file (history rewritten for every reader).
+  git clone -q "$sd/remote.git" "$sd/grafted" 2>/dev/null
+  git -C "$sd/grafted" branch -q --no-track ancestor origin/master
+  printf "%s\n" "$(git -C "$sd/grafted" rev-parse origin/master)" >"$sd/grafted/.git/info/grafts"
+  unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+}
+mk_delete_fixtures
+
 pass() {
   ((PASS++)) || true
 }

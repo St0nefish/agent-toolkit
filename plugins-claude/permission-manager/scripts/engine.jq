@@ -11,7 +11,9 @@
 #   4. audit JSON line ("" for PASS)
 #   5+. tagged extras "K<TAB>value": p/s = local/remote program text to
 #       re-parse for danger rules; r/a = paths an ALLOW must resolve clean;
-#       g = git dir whose repo config must be clean; w = write targets of a PASS.
+#       g = git dir whose repo config must be clean; w = write targets of a PASS;
+#       i = danger rule id of an ASK/DENY hit; d = a branch/worktree delete
+#       whose repository state gate.sh may probe (see dshape).
 #   last. END (lets the caller detect truncated output).
 #
 # Every CallExpr anywhere in the tree becomes a unit (full recursive descent via
@@ -957,7 +959,65 @@ include "pathclass";
     | map(select(. != null and . != "")) | unique) as $payloads
   | ([$units[] | .rpayloads[]] | map(select(. != null and . != "")) | unique) as $rpayloads
 
-  | (if any($hits[]; .verdict == "deny") then "DENY"
+  # ---------- state-checked deletes ----------
+  # A unit at statement level: the top of a statement or an operand of an
+  # &&/|| list (no pipe, subshell, block, loop, substitution or function body).
+  | def stmt_level:
+      . as $p | ($p | length) as $n
+      | $n >= 3 and $p[0] == "Stmts" and ($p[1] | type) == "number" and $p[2] == "Cmd" and (($n - 3) % 2) == 0
+        and all(range(3; $n; 2); . as $k
+                | ($ast | getpath($p[:$k])) as $b
+                | ($p[$k] == "X" or $p[$k] == "Y") and $p[$k + 1] == "Cmd"
+                  and $b.Type? == "BinaryCmd" and (($OPS[$b.Op | tostring] // "") | inlist(["&&", "||"])));
+    def ctl: explode | any(.[]; . < 32 or . == 127);
+    # git branch -D NAME... / git worktree remove -f PATH in the plainest form
+    # (git and -C only, literal words, no wrapper, env prefix, -c or redirect
+    # other than a dup or /dev/null): {k, f (force flags), dir (raw -C chain),
+    # t (targets)}, else null. gate.sh probes the repository state for these.
+    def dshape:
+      . as $u
+      | ($u.words[1:]) as $ws
+      | (($ws | length) - ($u.args | length) - 1) as $ng
+      | if $u.name == "git" and ($u.sub == "branch" or $u.sub == "worktree")
+           and $u.via == "call" and $u.trusted and ($u.priv | not) and ($u.xargs | not)
+           and ($u.wrappers | length) == 0 and ($u.assigns | length) == 0 and ($u.unsafe | length) == 0
+           and ($u.payloads | length) == 0 and ($u.gitc | length) == 0 and ($u.git_unsafe | not)
+           and ($u.wdraw | type) == "string" and ($u.wdraw | ctl | not)
+           and all($u.words[]; .s != null and (.glob | not) and (.s | ctl | not))
+           and all($u.redirs[]; rclass == "dup" or (rclass == "write" and safe_write_target))
+           and $ng >= 0 and ($ng % 2) == 0 and all(range(0; $ng; 2); $ws[.].s == "-C")
+        then
+          [$u.args[] | .s] as $a
+          | if $u.sub == "branch" then
+              (reduce $a[] as $t ({dd: false, del: false, f: 0, bad: false, pos: []};
+                 if .dd then .pos += [$t]
+                 elif $t == "--" then .dd = true
+                 elif $t == "--delete" then .del = true
+                 elif $t == "--force" then .f += 1
+                 elif $t == "--quiet" then .
+                 elif ($t | test("^-[Ddfq]+$")) then
+                   reduce ($t[1:] | split(""))[] as $c (.;
+                     if $c == "D" then .del = true | .f += 1 elif $c == "d" then .del = true
+                     elif $c == "f" then .f += 1 else . end)
+                 elif ($t | startswith("-")) then .bad = true
+                 else .pos += [$t] end)) as $r
+              | if $r.del and ($r.bad | not) and ($r.pos | length) > 0
+                   and all($r.pos[]; test("^[A-Za-z0-9_][A-Za-z0-9._/+-]*$") and . != "HEAD"
+                                     and (test("\\.\\.|//|/\\.|\\.lock(/|$)|/$|\\.$") | not))
+                then {k: "branch", f: $r.f, dir: $u.wdraw, t: $r.pos} else null end
+            elif ($a[0] // "") == "remove" then
+              (reduce $a[1:][] as $t ({dd: false, f: 0, bad: false, pos: []};
+                 if .dd then .pos += [$t]
+                 elif $t == "--" then .dd = true
+                 elif $t == "--force" then .f += 1
+                 elif ($t | test("^-f+$")) then .f += (($t | length) - 1)
+                 elif ($t | startswith("-")) then .bad = true
+                 else .pos += [$t] end)) as $r
+              | if ($r.bad | not) and ($r.pos | length) == 1 and $r.pos[0] != ""
+                then {k: "worktree", f: $r.f, dir: $u.wdraw, t: $r.pos} else null end
+            else null end
+        else null end;
+    (if any($hits[]; .verdict == "deny") then "DENY"
      elif ($hits | length) > 0 then "ASK"
      elif ($units | length) == 0 then "PASS"
      elif ($struct | length) > 0 or any($verdicts[]; .ok | not) then "PASS"
@@ -969,10 +1029,34 @@ include "pathclass";
      elif $verdict == "ALLOW" then "permission-manager: read-only [" + ([$verdicts[].why] | unique | join(", ")) + "]"
      elif ($units | length) == 0 then "no commands"
      else ($struct + [$verdicts[] | select(.ok | not) | .why])[0] end) as $reason
+  # d items: a top-level ASK whose every danger hit is a table rule on a
+  # dshape unit, with no unresolved word and no structural non-safety (write
+  # redirect, background job, function, export, ...) anywhere,
+  # and only allowed (read-only) units, never cd/pushd/popd, before the last
+  # such unit. One item per hit unit, in execution order:
+  # "d<TAB>kind<TAB>force-count<TAB>dir<TAB>target..." (no field holds a tab:
+  # control characters make dshape null). gate.sh may demote the ASK to PASS
+  # only when every i id is one it knows and every d item probes safe.
+  | (if $verdict == "ASK" and $depth == "0" and ($shapehits | length) == 0
+        and ($struct | length) == 0
+        and all($units[]; all(.words[]; .s != null)) then
+       [range(0; $units | length) as $i | $units[$i]
+        | {i: $i, hit: ([danger_hits] | length > 0), d: (if (.path | stmt_level) then dshape else null end)}] as $du
+       | ([$du[] | select(.hit) | .i] | max) as $last
+       | if $last != null and all($du[] | select(.hit); .d != null)
+            and all($du[] | select(.i < $last and (.hit | not)); . as $x
+                    | $verdicts[$x.i].ok and (($units[$x.i].name // "") | inlist(["cd", "pushd", "popd"]) | not))
+         then [$du[] | select(.hit) | .d | "d\t" + ([.k, (.f | tostring), .dir] + .t | join("\t"))]
+         else [] end
+     else [] end) as $dext
   # Tagged extras for gate.sh: p/s = local/remote program text to re-parse;
   # r/a = paths an ALLOW must resolve clean; g = git dir whose repo config must
-  # be clean; w = local write targets of a PASS to resolve for persistence.
+  # be clean; w = local write targets of a PASS (or of an ASK with d items) to
+  # resolve for persistence; i = id of each danger hit of an ASK/DENY; d = a
+  # state-checked delete (above).
   | ([$payloads[] | "p\t" + .] + [$rpayloads[] | "s\t" + .]
+     + (if $verdict == "ASK" or $verdict == "DENY" then [$hits[] | "i\t" + .id] else [] end)
+     + $dext
      + (if $verdict == "ALLOW" then
           # Input redirects on blocks/loops/subshells belong to no unit: take
           # every one in the tree.
@@ -980,7 +1064,7 @@ include "pathclass";
             ($allredirs[] | select(rclass == "in") | .w | select(.psub | not) | .s | select(. != null) | absforms($cwd)
              | (if fd_alias then "x" else "r" end) + "\t" + .)] | unique)
           + ([$verdicts[] | .git | select(. != null) | "g\t" + .] | unique)
-        elif $verdict == "PASS" then
+        elif $verdict == "PASS" or ($dext | length) > 0 then
           [$lwrites[] | absforms($cwd)
            | select(canon as $c | $c != null and ($c | inlist($P.safe_write_targets) | not))
            | "w\t" + .] | unique
