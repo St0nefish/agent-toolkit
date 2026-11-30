@@ -175,3 +175,4 @@ _Verification note: concurrent-PR merge test B (inert, no functional change)._
 ## License
 
 MIT
+<!-- ci smoke test, safe to delete -->
