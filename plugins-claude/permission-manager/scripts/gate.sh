@@ -109,13 +109,16 @@ mapfile -d '' -t F < <(printf '%s' "$INPUT" | "${TO[@]}" jq -j '
 [[ ${#F[@]} -eq 5 ]] || exit 0
 TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}" NATIVE="${F[4]}"
 
-# Host: PERMISSION_MANAGER_HOST (claude|copilot) wins; else Copilot's native
-# payload shape; else COPILOT_CLI=1 (set in Copilot hooks) unless Claude Code's
-# CLAUDECODE is also set, which covers Copilot's Claude-named PreToolUse form.
+# Host: PERMISSION_MANAGER_HOST (claude|copilot) wins (both plugins' hooks.json
+# pin it, since Copilot also sends the Claude-named payload to Claude-style
+# hooks). Unpinned, only the payload shape decides: Copilot's native
+# toolName/toolArgs means Copilot, everything else stays Claude (nested output).
+# Environment markers such as COPILOT_CLI are deliberately ignored: they can leak
+# into a Claude Code session and would silently drop its ask/deny output.
 HOST=claude
 case "${PERMISSION_MANAGER_HOST:-}" in
   copilot | claude) HOST="$PERMISSION_MANAGER_HOST" ;;
-  *) [[ -n "$NATIVE" || ("${COPILOT_CLI:-}" == 1 && -z "${CLAUDECODE:-}") ]] && HOST=copilot ;;
+  *) [[ -n "$NATIVE" ]] && HOST=copilot ;;
 esac
 
 if [[ "$HOST" == copilot ]]; then

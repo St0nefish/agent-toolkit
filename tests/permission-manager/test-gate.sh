@@ -667,6 +667,15 @@ check "copilot native payload: flat ask output" \
   "$(jq -e '.permissionDecision == "ask" and (.permissionDecisionReason | test("git-push-force"))' <<<"$OUT" >/dev/null && echo 0 || echo 1)" "$OUT"
 OUT=$(env -u PERMISSION_MANAGER_HOST XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git status')" 2>/dev/null) || true
 check "copilot: native payload alone selects the Copilot host" "$(jq -e '.permissionDecision == "allow"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+CLP=$(jq -nc --arg cwd "$TMP/cp" '{session_id: "s", tool_name: "Bash", hook_event_name: "PreToolUse", cwd: $cwd, tool_input: {command: "git push -f"}}')
+OUT=$(env -u PERMISSION_MANAGER_HOST COPILOT_CLI=1 XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$CLP" 2>/dev/null) || true
+check "host: Claude payload + COPILOT_CLI=1 (no CLAUDECODE) keeps nested Claude output" "$(jq -e '.hookSpecificOutput.permissionDecision == "ask" and (has("permissionDecision") | not)' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+OUT=$(env -u PERMISSION_MANAGER_HOST CLAUDECODE=1 XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git push -f')" 2>/dev/null) || true
+check "host: native payload + CLAUDECODE set gives flat Copilot output" "$(jq -e '.permissionDecision == "ask" and (has("hookSpecificOutput") | not)' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+OUT=$(PERMISSION_MANAGER_HOST=claude COPILOT_CLI=1 XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$CLP" 2>/dev/null) || true
+check "host: pinned claude wins, nested output" "$(jq -e '.hookSpecificOutput.permissionDecision == "ask"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+OUT=$(PERMISSION_MANAGER_HOST=copilot XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$CLP" 2>/dev/null) || true
+check "host: Claude-named payload through the Copilot-pinned hook gives flat output" "$(jq -e '.permissionDecision == "ask" and (has("hookSpecificOutput") | not)' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
 cp_gate "$(jq -nc --arg cwd "$TMP/cp" '{session_id: "s", tool_name: "Bash", cwd: $cwd, tool_input: {command: "git status"}}')"
 check "copilot: Claude-named payload accepted, flat output" "$(jq -e '.permissionDecision == "allow"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
 cp_gate "$(jq -nc --arg cwd "$TMP/cp" '{sessionId: "s", cwd: $cwd, toolName: "bash", toolArgs: "{not json"}')"
@@ -773,12 +782,12 @@ cp_expect PASS './gradlew test' "$CPP"
 echo "permission-manager gate: hooks.json"
 CPHJ="$SCRIPT_DIR/../../plugins-copilot/permission-manager/hooks/hooks.json"
 check "copilot hooks.json: preToolUse bash -> gate.sh with timeoutSec" \
-  "$(jq -e '.version == 1 and (.hooks.preToolUse | length == 1) and (.hooks.preToolUse[0] | .type == "command" and .bash == "bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh" and .matcher == "bash" and (.timeoutSec | type == "number"))' "$CPHJ" >/dev/null && echo 0 || echo 1)"
+  "$(jq -e '.version == 1 and (.hooks.preToolUse | length == 1) and (.hooks.preToolUse[0] | .type == "command" and .bash == "PERMISSION_MANAGER_HOST=copilot bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh" and .env.PERMISSION_MANAGER_HOST == "copilot" and .matcher == "bash" and (.timeoutSec | type == "number"))' "$CPHJ" >/dev/null && echo 0 || echo 1)"
 check "copilot plugin.json version matches the Claude plugin" \
   "$([[ "$(jq -r .version "$SCRIPT_DIR/../../plugins-copilot/permission-manager/.claude-plugin/plugin.json")" == "$(jq -r .version "$PLUGIN/.claude-plugin/plugin.json")" ]] && echo 0 || echo 1)"
 HJ="$PLUGIN/hooks/hooks.json"
 check "hooks.json: PreToolUse Bash -> gate.sh, no onFailure:block" \
-  "$(jq -e '.hooks.PreToolUse | length == 1 and .[0].matcher == "Bash" and (.[0].hooks | length == 1) and (.[0].hooks[0] | .type == "command" and .command == "bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" and (has("onFailure") | not))' "$HJ" >/dev/null && echo 0 || echo 1)"
+  "$(jq -e '.hooks.PreToolUse | length == 1 and .[0].matcher == "Bash" and (.[0].hooks | length == 1) and (.[0].hooks[0] | .type == "command" and .command == "PERMISSION_MANAGER_HOST=claude bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" and (has("onFailure") | not))' "$HJ" >/dev/null && echo 0 || echo 1)"
 
 # --- performance (informational; never fails) ---
 median_ms() { # median_ms COMMAND

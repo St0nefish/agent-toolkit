@@ -570,10 +570,12 @@ copilot plugin marketplace add St0nefish/agent-toolkit
 copilot plugin install permission-manager@agent-toolkit
 ```
 
-**Host detection.** `PERMISSION_MANAGER_HOST=claude|copilot` wins (the Copilot
-`hooks.json` sets it to `copilot`). Otherwise a native Copilot payload
-(`toolName`/`toolArgs`) means Copilot, then `COPILOT_CLI=1` without `CLAUDECODE`,
-else Claude. Both payload shapes are read: native
+**Host detection.** `PERMISSION_MANAGER_HOST=claude|copilot` wins; both plugins'
+`hooks.json` pin it (Copilot also sends the Claude-named payload to Claude-style
+hooks, so the shape alone can't tell the hosts apart there). Unpinned, only the
+payload shape decides: a native `toolName`/`toolArgs` payload means Copilot,
+anything else is Claude. Environment markers such as `COPILOT_CLI` are ignored on
+purpose, since a leaked variable would make Claude Code drop ask/deny output. Both payload shapes are read: native
 `{sessionId, cwd, toolName: "bash", toolArgs: "<JSON string>" or object}` and the
 Claude-named `{session_id, tool_name, tool_input}`. Unparsable `toolArgs`, other
 tools and relative `cwd` stay silent.

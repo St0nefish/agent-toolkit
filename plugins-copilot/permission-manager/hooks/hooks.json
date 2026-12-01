@@ -4,7 +4,7 @@
     "preToolUse": [
       {
         "type": "command",
-        "bash": "bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh",
+        "bash": "PERMISSION_MANAGER_HOST=copilot bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh",
         "matcher": "bash",
         "env": {
           "PERMISSION_MANAGER_HOST": "copilot"
