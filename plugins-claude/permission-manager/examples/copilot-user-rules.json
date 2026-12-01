@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "danger": [
+    {
+      "id": "user.no-cd",
+      "cmd": ["cd", "pushd", "popd"],
+      "verdict": "deny",
+      "reason": "do not cd; use env -C <abs dir> <cmd>, git -C <dir>, or absolute paths"
+    }
+  ],
+  "allow": [
+    {
+      "id": "user.sleep",
+      "cmd": ["sleep"],
+      "paths": "none"
+    }
+  ]
+}

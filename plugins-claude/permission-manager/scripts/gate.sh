@@ -81,7 +81,7 @@ IFS= read -r -d '' INPUT || true
 # Missing dependency: pass through, with one stderr note per session.
 note_missing() {
   local sid="nosession" dir marker
-  [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[1]}"
+  [[ "$INPUT" =~ \"(session_id|sessionId)\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[2]}"
   dir="${TMPDIR:-/tmp}/permission-manager-${UID:-0}"
   marker="$dir/missing-$1-$sid"
   [[ -e "$marker" ]] && return 0
@@ -96,14 +96,39 @@ for _dep in jq shfmt; do
 done
 unset _dep
 
-# One jq pass over the hook payload: tool, mode, cwd, command (NUL separated).
+# One jq pass over the hook payload: tool, mode, cwd, command, native flag (NUL
+# separated). Two payload shapes are read: Claude Code's (tool_name, tool_input
+# object) and Copilot CLI's native one (toolName, toolArgs as a JSON string; a
+# toolArgs that is not valid JSON yields an empty command and so a passthrough).
 mapfile -d '' -t F < <(printf '%s' "$INPUT" | "${TO[@]}" jq -j '
-  [(.tool_name // ""), (.permission_mode // ""), (.cwd // ""), (.tool_input.command // "")]
+  (.toolArgs | if type == "string" then (try fromjson catch null) else . end) as $args
+  | [(.tool_name // .toolName // ""), (.permission_mode // ""), (.cwd // ""),
+     (.tool_input.command // ($args | objects | .command) // ""),
+     (if has("toolName") or has("toolArgs") then "1" else "" end)]
   | map(tostring | gsub("\u0000"; "")) | join("\u0000") + "\u0000"' 2>/dev/null)
-[[ ${#F[@]} -eq 4 ]] || exit 0
-TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}"
+[[ ${#F[@]} -eq 5 ]] || exit 0
+TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}" NATIVE="${F[4]}"
 
-[[ "$TOOL" == "Bash" ]] || exit 0
+# Host: PERMISSION_MANAGER_HOST (claude|copilot) wins; else Copilot's native
+# payload shape; else COPILOT_CLI=1 (set in Copilot hooks) unless Claude Code's
+# CLAUDECODE is also set, which covers Copilot's Claude-named PreToolUse form.
+HOST=claude
+case "${PERMISSION_MANAGER_HOST:-}" in
+  copilot | claude) HOST="$PERMISSION_MANAGER_HOST" ;;
+  *) [[ -n "$NATIVE" || ("${COPILOT_CLI:-}" == 1 && -z "${CLAUDECODE:-}") ]] && HOST=copilot ;;
+esac
+
+if [[ "$HOST" == copilot ]]; then
+  [[ "$TOOL" == bash || "$TOOL" == Bash ]] || exit 0
+  # Copilot's allow-all (COPILOT_ALLOW_ALL, read from the launch environment)
+  # stands in for Claude's bypassPermissions: stay silent.
+  _aa="${COPILOT_ALLOW_ALL:-}"
+  _aa="${_aa//[[:space:]]/}"
+  case "${_aa,,}" in true | 1 | yes | on | y) exit 0 ;; esac
+  unset _aa
+else
+  [[ "$TOOL" == "Bash" ]] || exit 0
+fi
 [[ "$MODE" == "bypassPermissions" ]] && exit 0
 [[ -n "${CMD//[[:space:]]/}" ]] || exit 0
 [[ -n "$HOOK_CWD" ]] || HOOK_CWD="$PWD"
@@ -113,7 +138,11 @@ TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}"
 # created under umask 077 (file 600, new dirs 700); an existing regular file we
 # own is narrowed to 600 (never through a symlink).
 audit_write() {
-  local log="${PERMISSION_AUDIT_LOG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/permission-audit.jsonl}"
+  local log="${PERMISSION_AUDIT_LOG:-}" base
+  if [[ -z "$log" ]]; then
+    if [[ "$HOST" == copilot ]]; then base="${COPILOT_HOME:-$HOME/.copilot}"; else base="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; fi
+    log="$base/permission-audit.jsonl"
+  fi
   [[ -n "$1" ]] || return 0
   (
     umask 077
@@ -129,7 +158,7 @@ audit_write() {
 # audit line per session (marker scheme of note_missing). Never blocks.
 note_rules() {
   local sid="nosession" dir marker
-  [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[1]}"
+  [[ "$INPUT" =~ \"(session_id|sessionId)\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[2]}"
   dir="${TMPDIR:-/tmp}/permission-manager-${UID:-0}"
   marker="$dir/rules-error-$sid"
   [[ -e "$marker" ]] && return 0
@@ -271,6 +300,8 @@ else
     *) add_layer system "/etc/claude-code/permission-manager.d" ;;
   esac
   add_layer user "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/rules.d"
+  # Host-specific rules load after (so they win over) the shared user rules.
+  [[ "$HOST" == copilot ]] && add_layer user "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/rules.d/copilot"
 fi
 if [[ "${PERMISSION_MANAGER_PROJECT_RULES:-}" == 1 ]]; then
   _top=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) && add_layer project "$_top/.claude/permission-manager"
@@ -689,8 +720,15 @@ demote_deletes() {
 }
 
 emit() { # emit HOOK_JSON AUDIT_JSON
+  local out="$1" flat
   audit_write "$2"
-  printf '%s\n' "$1"
+  # Copilot reads flat fields; the engine renders Claude's nested hookSpecificOutput.
+  if [[ "$HOST" == copilot ]]; then
+    flat=$(printf '%s' "$out" | "${TO[@]}" jq -c '.hookSpecificOutput | {permissionDecision, permissionDecisionReason}' 2>/dev/null) || flat=""
+    [[ -n "$flat" ]] || exit 0
+    out="$flat"
+  fi
+  printf '%s\n' "$out"
   exit 0
 }
 
@@ -705,12 +743,81 @@ split_extras() {
       s) ((${1} < MAX_DEPTH)) && queue+=("$(($1 + 1))"$'\t'1$'\t'"${item#*$'\t'}") ;;
       r | a | x) cands+=("$item") ;;
       g) gits+=("${item#*$'\t'}") ;;
+      c) chdirs+=("${item#*$'\t'}") ;;
       w) [[ "$2" == 0 ]] && writes+=("$item") ;;
     esac
   done
 }
 
-queue=() cands=() gits=() writes=()
+# ---------- allowed roots for git -C / env -C ----------
+# An allow whose command runs in another directory (git -C DIR, env -C DIR) is
+# kept only when DIR is under the hook's cwd, a worktree of the cwd's
+# repository, or a root listed one per line (# comments, leading ~ expanded) in
+# $XDG_CONFIG_HOME/permission-manager/allowed-roots (all hosts) or
+# allowed-roots.copilot (Copilot). It is enforced on Copilot always, and on
+# Claude only once an allowed-roots file exists, so Claude's default is unchanged.
+ROOTS=() ROOTS_ACTIVE=""
+load_roots() {
+  local base="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager" f line real
+  local -a files=("$base/allowed-roots")
+  [[ "$HOST" == copilot ]] && files+=("$base/allowed-roots.copilot")
+  [[ "$HOST" == copilot ]] && ROOTS_ACTIVE=1
+  for f in "${files[@]}"; do
+    [[ -f "$f" ]] || continue
+    ROOTS_ACTIVE=1
+    # Like the rule layers: a redirected config dir inside the repository is ignored.
+    if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+      if [[ -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
+        REPO_TOP_DONE=1
+        REPO_TOP=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || REPO_TOP=""
+        [[ -n "$REPO_TOP" ]] && REPO_TOP=$(realpath -m -- "$REPO_TOP" 2>/dev/null || printf '%s' "$REPO_TOP")
+      fi
+      real=$(realpath -m -- "$f" 2>/dev/null) || real="$f"
+      [[ -n "$REPO_TOP" && ("$real" == "$REPO_TOP"/*) ]] && continue
+    fi
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line#"${line%%[![:space:]]*}"}"
+      line="${line%"${line##*[![:space:]]}"}"
+      [[ -z "$line" || "$line" == \#* ]] && continue
+      [[ "$line" == "~" || "$line" == "~/"* ]] && line="${HOME:-/nonexistent}${line#\~}"
+      [[ "$line" == /* ]] && ROOTS+=("$line")
+    done <"$f"
+  done
+}
+
+under() { [[ "$1" == "$2" || "$1" == "${2%/}"/* ]]; } # under DIR ROOT
+
+# roots_ok DIR... — every DIR resolves under the cwd, a configured root or a
+# worktree of the cwd's repository. Non-zero otherwise (the allow is dropped).
+roots_ok() {
+  local -a out=() rr=() wl=() wp=()
+  local d r i wts=0
+  mapfile -d '' -t out < <("${TO[@]}" realpath -m -z -- "$@" "$HOOK_CWD" ${ROOTS[@]+"${ROOTS[@]}"} 2>/dev/null)
+  [[ ${#out[@]} -eq $(($# + 1 + ${#ROOTS[@]})) ]] || return 1
+  rr=("${out[@]:$#}")
+  for ((i = 0; i < $#; i++)); do
+    d="${out[i]}"
+    [[ "$d" == /* ]] || return 1
+    for r in "${rr[@]}"; do under "$d" "$r" && continue 2; done
+    if ((!wts)); then
+      wts=1
+      WT_REAL=()
+      if repo_ok "$HOOK_CWD" && ! load_wts "$HOOK_CWD"; then
+        # git before 2.36 has no worktree list -z: read the newline form.
+        mapfile -t wl < <(pgit "$HOOK_CWD" worktree list --porcelain)
+        wl=("${wl[@]/#worktree /@@}")
+        wp=()
+        for r in ${wl[@]+"${wl[@]}"}; do [[ "$r" == "@@/"* ]] && wp+=("${r#@@}"); done
+        WT_REAL=()
+        ((${#wp[@]} > 0)) && mapfile -d '' -t WT_REAL < <("${TO[@]}" realpath -m -z -- "${wp[@]}" 2>/dev/null)
+      fi
+    fi
+    for r in ${WT_REAL[@]+"${WT_REAL[@]}"}; do under "$d" "$r" && continue 2; done
+    return 1
+  done
+}
+
+queue=() cands=() gits=() chdirs=() writes=()
 RES=()
 if ((${#CMD} > MAX_CMD_BYTES)); then
   oversize "over $MAX_CMD_BYTES characters" && emit "${RES[2]}" "${RES[3]}"
@@ -738,6 +845,12 @@ if [[ "${RES[0]}" == ALLOW ]]; then
   if ((${#gits[@]} > 0)); then
     ((${#gits[@]} == 1)) || exit 0
     git_clean "${gits[0]}" || exit 0
+  fi
+  if ((${#gits[@]} + ${#chdirs[@]} > 0)); then
+    load_roots
+    if [[ -n "$ROOTS_ACTIVE" ]]; then
+      roots_ok ${gits[@]+"${gits[@]}"} ${chdirs[@]+"${chdirs[@]}"} || exit 0
+    fi
   fi
   if ((${#cands[@]} > 0)); then
     resolve_check "${cands[@]}" || exit 0
