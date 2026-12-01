@@ -630,8 +630,119 @@ check "symlinked HOME: link into the real home's .ssh passes through" "$([[ -z "
 OUT=$(HOME="$TMP/home-link" bash "$GATE" <<<"$(payload 'echo x >> rc')" 2>/dev/null) || true
 check "symlinked HOME: write through link to the real home's .bashrc asks" "$(jq -e '.hookSpecificOutput.permissionDecision == "ask"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
 
+# --- Copilot host ---
+echo "permission-manager gate: Copilot host"
+EXAMPLE_RULES="$PLUGIN/examples/copilot-user-rules.json"
+CPX="$TMP/xdg-cp"
+mkdir -p "$CPX/permission-manager/rules.d/copilot" "$TMP/cphome"
+cp "$EXAMPLE_RULES" "$CPX/permission-manager/rules.d/copilot/copilot-user-rules.json"
+mk_repo "$TMP/cp"
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+  git -C "$TMP/cp" commit -q --allow-empty -m base
+git -C "$TMP/cp" worktree add -q "$TMP/cp/.github/worktrees/wt" -b wtb 2>/dev/null
+CPWT="$TMP/cp/.github/worktrees/wt"
+
+cp_native() { # cp_native COMMAND [CWD] — Copilot native hook input (toolArgs is a JSON string)
+  jq -nc --arg c "$1" --arg cwd "${2:-$TMP/cp}" \
+    '{sessionId: "s", timestamp: 1, cwd: $cwd, toolName: "bash", toolArgs: ({command: $c} | tostring)}'
+}
+cp_gate() { # cp_gate PAYLOAD [HOST] — sets OUT and DECISION (flat or nested form)
+  OUT=$(PERMISSION_MANAGER_HOST="${2:-copilot}" XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$1" 2>/dev/null) || true
+  DECISION=$(jq -er '(.permissionDecision // .hookSpecificOutput.permissionDecision) | ascii_upcase' <<<"${OUT:-null}" 2>/dev/null) || DECISION=PASS
+}
+cp_expect() { # cp_expect EXPECTED COMMAND [CWD] [HOST] — Claude-shaped payload for HOST=claude
+  if [[ "${4:-copilot}" == claude ]]; then
+    cp_gate "$(jq -nc --arg c "$2" --arg cwd "${3:-$TMP/cp}" '{session_id: "s", tool_name: "Bash", cwd: $cwd, tool_input: {command: $c}}')" claude
+  else
+    cp_gate "$(cp_native "$2" "${3:-}")"
+  fi
+  check "${4:-copilot}: $1  $2" "$([[ "$DECISION" == "$1" ]] && echo 0 || echo 1)" "got $DECISION"
+}
+
+cp_gate "$(cp_native 'git status')"
+check "copilot native payload: flat allow output" \
+  "$(jq -e 'has("permissionDecision") and (has("hookSpecificOutput") | not) and .permissionDecision == "allow" and (.permissionDecisionReason | length > 0)' <<<"$OUT" >/dev/null && echo 0 || echo 1)" "$OUT"
+cp_gate "$(cp_native 'git push -f')"
+check "copilot native payload: flat ask output" \
+  "$(jq -e '.permissionDecision == "ask" and (.permissionDecisionReason | test("git-push-force"))' <<<"$OUT" >/dev/null && echo 0 || echo 1)" "$OUT"
+OUT=$(env -u PERMISSION_MANAGER_HOST XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git status')" 2>/dev/null) || true
+check "copilot: native payload alone selects the Copilot host" "$(jq -e '.permissionDecision == "allow"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+cp_gate "$(jq -nc --arg cwd "$TMP/cp" '{session_id: "s", tool_name: "Bash", cwd: $cwd, tool_input: {command: "git status"}}')"
+check "copilot: Claude-named payload accepted, flat output" "$(jq -e '.permissionDecision == "allow"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+cp_gate "$(jq -nc --arg cwd "$TMP/cp" '{sessionId: "s", cwd: $cwd, toolName: "bash", toolArgs: "{not json"}')"
+check "copilot: unparsable toolArgs is silent" "$([[ -z "$OUT" ]] && echo 0 || echo 1)" "$OUT"
+cp_gate "$(jq -nc --arg cwd "$TMP/cp" '{sessionId: "s", cwd: $cwd, toolName: "edit", toolArgs: "{\"command\":\"git push -f\"}"}')"
+check "copilot: non-bash tool is silent" "$([[ -z "$OUT" ]] && echo 0 || echo 1)" "$OUT"
+cp_gate "$(cp_native 'git status')" claude
+check "claude host ignores the native payload shape" "$([[ -z "$OUT" ]] && echo 0 || echo 1)" "$OUT"
+OUT=$(COPILOT_ALLOW_ALL=true PERMISSION_MANAGER_HOST=copilot XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git push -f')" 2>/dev/null) || true
+check "copilot: COPILOT_ALLOW_ALL=true is silent even for danger" "$([[ -z "$OUT" ]] && echo 0 || echo 1)" "$OUT"
+OUT=$(COPILOT_ALLOW_ALL=false PERMISSION_MANAGER_HOST=copilot XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git push -f')" 2>/dev/null) || true
+check "copilot: COPILOT_ALLOW_ALL=false still asks" "$(jq -e '.permissionDecision == "ask"' <<<"$OUT" >/dev/null 2>&1 && echo 0 || echo 1)" "$OUT"
+
+COPILOT_HOME="$TMP/cphome" PERMISSION_MANAGER_HOST=copilot XDG_CONFIG_HOME="$CPX" bash "$GATE" <<<"$(cp_native 'git reset --hard')" >/dev/null 2>&1 || true
+check "copilot: audit log defaults under COPILOT_HOME" "$(jq -se 'length == 1 and .[0].decision == "ask"' "$TMP/cphome/permission-audit.jsonl" >/dev/null 2>&1 && echo 0 || echo 1)"
+
+# host rules dir: rules.d/copilot loads on Copilot only
+cp_expect ALLOW 'sleep 1'
+cp_expect PASS 'sleep 1' "" claude
+cp_expect DENY 'cd /x'
+cp_expect PASS 'cd /x' "" claude
+cp_expect DENY '(cd /x && ls)'
+cp_expect DENY 'ls; pushd /x'
+cp_expect DENY 'popd'
+cp_expect DENY 'bash -c "cd /x && ls"'
+cp_gate "$(cp_native 'cd /x && ls')"
+check "copilot: cd deny message names env -C, git -C and absolute paths" \
+  "$(jq -e '.permissionDecision == "deny" and (.permissionDecisionReason | contains("env -C <abs dir> <cmd>") and contains("git -C") and contains("absolute paths") and contains("user.no-cd"))' <<<"$OUT" >/dev/null && echo 0 || echo 1)" "$OUT"
+cp_expect PASS 'make -C /x all'
+cp_expect PASS 'tar --directory /x -xf a.tar'
+
+# starter rules in examples/copilot-user-rules.json
+cp_expect ALLOW 'gh api repos/o/r/pulls'
+cp_expect ALLOW 'gh api repos/o/r -X GET'
+cp_expect PASS 'gh api repos/o/r -X POST'
+cp_expect PASS 'gh api repos/o/r --method=POST'
+cp_expect PASS 'gh api repos/o/r -f a=b'
+cp_expect PASS 'gh api repos/o/r --input x'
+cp_expect ALLOW 'git fetch origin'
+cp_expect PASS 'git fetch origin main:main'
+cp_expect ALLOW 'git add -A'
+cp_expect ALLOW 'mkdir -p a/b'
+cp_expect PASS 'mkdir -p ~/.config/x'
+cp_expect ALLOW 'touch a b'
+cp_expect PASS 'touch ~/.bashrc'
+cp_expect ALLOW 'docker inspect foo'
+cp_expect PASS 'docker rm foo'
+
+# env -C / git -C targets: cwd, worktrees of the cwd's repo, allowed-roots files
+cp_expect ALLOW "env -C $TMP/cp ls"
+cp_expect ALLOW "env -C $CPWT git status"
+cp_expect ALLOW "env --chdir=$CPWT ls"
+cp_expect PASS "env -C $CPWT rm -rf x"
+cp_expect PASS 'env -C /etc ls'
+cp_expect PASS 'env -C "$D" ls'
+cp_expect PASS 'env -C ../work ls'
+cp_expect ALLOW "git -C $CPWT status"
+cp_expect ALLOW "git -C $TMP/cp status" "$CPWT"
+cp_expect PASS "git -C $CPWT commit -m x"
+cp_expect PASS 'git -C /etc status'
+cp_expect PASS 'git -C "$X" status'
+cp_expect PASS "git -C $TMP/work status"
+cp_expect ALLOW "git -C $TMP/work status" "$TMP/work" claude
+mkdir -p "$CPX/permission-manager"
+printf '# test root\n%s\n' "$TMP/work" >"$CPX/permission-manager/allowed-roots.copilot"
+cp_expect ALLOW "git -C $TMP/work status"
+cp_expect ALLOW "env -C $TMP/work ls"
+rm -f "$CPX/permission-manager/allowed-roots.copilot"
+
 # --- hooks.json ---
 echo "permission-manager gate: hooks.json"
+CPHJ="$SCRIPT_DIR/../../plugins-copilot/permission-manager/hooks/hooks.json"
+check "copilot hooks.json: preToolUse bash -> gate.sh with timeoutSec" \
+  "$(jq -e '.version == 1 and (.hooks.preToolUse | length == 1) and (.hooks.preToolUse[0] | .type == "command" and .bash == "bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh" and .matcher == "bash" and (.timeoutSec | type == "number"))' "$CPHJ" >/dev/null && echo 0 || echo 1)"
+check "copilot plugin.json version matches the Claude plugin" \
+  "$([[ "$(jq -r .version "$SCRIPT_DIR/../../plugins-copilot/permission-manager/.claude-plugin/plugin.json")" == "$(jq -r .version "$PLUGIN/.claude-plugin/plugin.json")" ]] && echo 0 || echo 1)"
 HJ="$PLUGIN/hooks/hooks.json"
 check "hooks.json: PreToolUse Bash -> gate.sh, no onFailure:block" \
   "$(jq -e '.hooks.PreToolUse | length == 1 and .[0].matcher == "Bash" and (.[0].hooks | length == 1) and (.[0].hooks[0] | .type == "command" and .command == "bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" and (has("onFailure") | not))' "$HJ" >/dev/null && echo 0 || echo 1)"
