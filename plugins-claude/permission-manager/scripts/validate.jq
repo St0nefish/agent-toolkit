@@ -129,7 +129,7 @@ def entries_errs($kind; $taken; $rx; $specs):
 def file_errs($layer; $rules; $doc):
   ($rules.regex) as $rx0
   | (["version", "danger", "regex"]
-     + (if $layer == "project" then [] else ["allow", "tools", "override", "disable"] end)) as $allowed
+     + (if $layer == "project" then [] elif $layer == "tproject" then ["allow"] else ["allow", "tools", "override", "disable"] end)) as $allowed
   | if ($doc | type) != "object" then {fatal: ["top level must be an object"], warn: []}
     else
       ([$doc | keys[] | select(IN($allowed[]) | not) | "section \"\(.)\" is not allowed in the \($layer) layer"]

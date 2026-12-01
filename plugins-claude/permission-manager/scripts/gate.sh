@@ -186,12 +186,12 @@ add_layer() { # add_layer NAME DIR
   # ignored: a checkout must never be able to widen permissions.
   # Only a redirected location can point a layer into the repository; the repo
   # root is looked up once, and only when such a directory actually exists.
-  if [[ "$1" != project && (-n "${PERMISSION_MANAGER_RULES_PATH:-}" || -n "${XDG_CONFIG_HOME:-}") && -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
+  if [[ "$1" != *project && (-n "${PERMISSION_MANAGER_RULES_PATH:-}" || -n "${XDG_CONFIG_HOME:-}") && -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
     REPO_TOP_DONE=1
     REPO_TOP=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || REPO_TOP=""
     [[ -n "$REPO_TOP" ]] && REPO_TOP=$(realpath -m -- "$REPO_TOP" 2>/dev/null || printf '%s' "$REPO_TOP")
   fi
-  if [[ "$1" != project && -n "$REPO_TOP" ]]; then
+  if [[ "$1" != *project && -n "$REPO_TOP" ]]; then
     real=$(realpath -m -- "$2" 2>/dev/null) || real="$2"
     if [[ "$real" == "$REPO_TOP" || "$real" == "$REPO_TOP"/* ]]; then
       note_rules "ignoring rule directory $2: it is inside the repository ($REPO_TOP)"
@@ -250,11 +250,11 @@ resolve_layers() {
   # The key hashes the path and content of every input (cat follows symlinks,
   # so a rule file linked into a dotfiles checkout is tracked too).
   if command -v sha256sum >/dev/null 2>&1; then
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | sha256sum)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | shasum -a 256)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | shasum -a 256)
   else
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | cksum)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | cksum)
   fi
   if [[ -z "$key" ]]; then
     note_rules "cannot hash rule files; using the shipped rules only"
@@ -307,10 +307,46 @@ if [[ "${PERMISSION_MANAGER_PROJECT_RULES:-}" == 1 ]]; then
   _top=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) && add_layer project "$_top/.claude/permission-manager"
   unset _top
 fi
+# Copilot project layer: <repo>/.github/permission-manager/*.json. Its ask/deny
+# rules always load. Its allow rules, and path-qualified scripts inside the repo
+# (./gradlew), need the repository listed in trusted-projects (user config, never
+# read from inside the repository): a cloned repo cannot grant itself an allow.
+PROJ=""
+trusted_project() { # trusted_project TOP — TOP (or its main worktree) is listed in trusted-projects
+  local f="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/trusted-projects" line real top="$1" main="" common
+  [[ -f "$f" ]] || return 1
+  real=$(realpath -m -- "$f" 2>/dev/null) || return 1
+  [[ "$real" == "$top"/* ]] && return 1
+  common=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+  [[ "${common##*/}" == .git ]] && main=$(realpath -m -- "${common%/*}" 2>/dev/null)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -n "$line" ]] || continue
+    [[ "$line" == "~" || "$line" == "~/"* ]] && line="${HOME:-/nonexistent}${line#\~}"
+    [[ "$line" == /* ]] || continue
+    real=$(realpath -m -- "$line" 2>/dev/null) || continue
+    [[ "$real" == "$top" || (-n "$main" && "$real" == "$main") ]] && return 0
+  done <"$f"
+  return 1
+}
+if [[ "$HOST" == copilot ]]; then
+  _top=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) && _top=$(realpath -m -- "$_top" 2>/dev/null)
+  if [[ -n "${_top:-}" ]]; then
+    trusted_project "$_top" && PROJ="$_top"
+    if [[ -n "$PROJ" ]]; then
+      add_layer tproject "$_top/.github/permission-manager"
+    else
+      add_layer project "$_top/.github/permission-manager"
+    fi
+  fi
+  unset _top
+fi
 ((${#layer_files[@]} > 0)) && resolve_layers
 
 BASE_ARGS=(-L "$HERE" --arg cmd "$CMD" --arg cwd "$HOOK_CWD" --arg home "${HOME:-/nonexistent}"
-  --arg push_target "$PUSH_TARGET"
+  --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
   --slurpfile paths "$RULES/paths.json" --slurpfile danger "$RULES/danger.json")
 JQ_ARGS=("${BASE_ARGS[@]}" --slurpfile tools "$RULES/tools.json"
   --slurpfile allow "$RULES/allow.json" --slurpfile regex "$RULES/regex.json")
@@ -744,6 +780,7 @@ split_extras() {
       r | a | x) cands+=("$item") ;;
       g) gits+=("${item#*$'\t'}") ;;
       c) chdirs+=("${item#*$'\t'}") ;;
+      t) tscripts+=("${item#*$'\t'}") ;;
       w) [[ "$2" == 0 ]] && writes+=("$item") ;;
     esac
   done
@@ -817,7 +854,7 @@ roots_ok() {
   done
 }
 
-queue=() cands=() gits=() chdirs=() writes=()
+queue=() cands=() gits=() chdirs=() tscripts=() writes=()
 RES=()
 if ((${#CMD} > MAX_CMD_BYTES)); then
   oversize "over $MAX_CMD_BYTES characters" && emit "${RES[2]}" "${RES[3]}"
@@ -851,6 +888,15 @@ if [[ "${RES[0]}" == ALLOW ]]; then
     if [[ -n "$ROOTS_ACTIVE" ]]; then
       roots_ok ${gits[@]+"${gits[@]}"} ${chdirs[@]+"${chdirs[@]}"} || exit 0
     fi
+  fi
+  if ((${#tscripts[@]} > 0)); then
+    # The engine resolved each script lexically inside the trusted project; a
+    # symlink must not lead out of it.
+    real=$(realpath -m -- "$PROJ" 2>/dev/null) || exit 0
+    for _s in "${tscripts[@]}"; do
+      _r=$(realpath -m -- "$_s" 2>/dev/null) || exit 0
+      [[ "$_r" == "$real"/* ]] || exit 0
+    done
   fi
   if ((${#cands[@]} > 0)); then
     resolve_check "${cands[@]}" || exit 0

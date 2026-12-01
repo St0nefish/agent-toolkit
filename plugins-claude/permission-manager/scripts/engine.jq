@@ -315,6 +315,12 @@ include "pathclass";
     elif (.words | length) == 0 then .
     else (.words[0] | normname) as $nn
       | .name = $nn.name | .trusted = (.trusted and $nn.trusted)
+      | (if $proj != "" and ($nn.trusted | not) and $nn.name != null and (.words[0].s | test("^(\\./|/)")) then
+           (.wd // $cwd) as $w | (.words[0].s | canon_at($w)) as $c
+           | if $c != null and ($c | startswith($proj + "/"))
+             then .pname = "./" + $c[($proj | length + 1):] | .pscript = $c | .trusted = true
+             else . end
+         else . end)
       | if $nn.name != null and ($T.exec_wrappers[$nn.name] != null)
            and ((.words | exec_start($T.exec_wrappers[$nn.name])) as $k | $k != null and $k < (.words | length)) then
           (.words | exec_start($T.exec_wrappers[$nn.name])) as $k
@@ -707,7 +713,7 @@ include "pathclass";
       else false end;
 
   def entry_matches($e):
-    (.name != null and (.name | inlist($e.cmd)))
+    ((.pname // .name) as $nm | $nm != null and ($nm | inlist($e.cmd)))
     and (if $e.sub then (.sub != null and (.sub | inlist($e.sub))) else true end);
 
   def entry_ok($e):
@@ -756,7 +762,8 @@ include "pathclass";
         | if $e != null then
             {ok: true, why: $e.id, cands: allow_cands($e; $u),
              git: (if $u.name == "git" then ($u.wdraw // $cwd) else null end),
-             chdir: (if ($u.chdir // false) then $u.wdraw else null end)}
+             chdir: (if ($u.chdir // false) then $u.wdraw else null end),
+             pscript: ($u.pscript // null)}
           else {ok: false, why: ("no allow rule matches " + ($u.name // "?") + (if $u.sub then " " + $u.sub else "" end))} end
       end;
 
@@ -1087,6 +1094,7 @@ include "pathclass";
              | (if fd_alias then "x" else "r" end) + "\t" + .)] | unique)
           + ([$verdicts[] | .git | select(. != null) | "g\t" + .] | unique)
           + ([$verdicts[] | .chdir | select(. != null) | "c\t" + .] | unique)
+          + ([$verdicts[] | .pscript | select(. != null) | "t\t" + .] | unique)
         elif $verdict == "PASS" or ($dext | length) > 0 then
           [$lwrites[] | absforms($cwd)
            | select(canon as $c | $c != null and ($c | inlist($P.safe_write_targets) | not))
