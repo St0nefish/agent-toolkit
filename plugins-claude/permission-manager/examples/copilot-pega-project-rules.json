@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "allow": [
+    {
+      "id": "project.gradlew-local",
+      "cmd": ["./gradlew"],
+      "paths": "none",
+      "when": [
+        { "min_pos": 1 },
+        { "all_pos_re": "^(dependencies|dependencyInsight|tasks|projects|properties|test|build|compileJava|check|:[A-Za-z0-9_.:-]+:(dependencies|dependencyInsight|tasks|properties|test|build|compileJava|check))$" },
+        { "only": ["--info", "--warn", "--quiet", "-q", "-i", "--stacktrace", "-s", "--offline", "--console", "--no-daemon", "--continue", "--tests", "--configuration", "--dependency", "--all"] }
+      ]
+    },
+    {
+      "id": "project.local-development-readonly",
+      "cmd": ["./local-development"],
+      "paths": "none",
+      "when": [
+        { "pos": 1, "in": ["help", "status", "doctor", "version-check", "logs"] },
+        { "max_pos": 2 },
+        { "only": ["--help"] }
+      ]
+    }
+  ]
+}

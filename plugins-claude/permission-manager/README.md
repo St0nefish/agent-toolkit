@@ -574,7 +574,7 @@ copilot plugin install permission-manager@agent-toolkit
 `hooks.json` sets it to `copilot`). Otherwise a native Copilot payload
 (`toolName`/`toolArgs`) means Copilot, then `COPILOT_CLI=1` without `CLAUDECODE`,
 else Claude. Both payload shapes are read: native
-`{sessionId, cwd, toolName: "bash", toolArgs: "<JSON string>"}` and the
+`{sessionId, cwd, toolName: "bash", toolArgs: "<JSON string>" or object}` and the
 Claude-named `{session_id, tool_name, tool_input}`. Unparsable `toolArgs`, other
 tools and relative `cwd` stay silent.
 
@@ -631,30 +631,55 @@ passes through to the normal permission flow. On Claude the roots check applies
 only if an `allowed-roots` file exists, so the default Claude behaviour is
 unchanged (any clean repo can be read with `git -C`).
 
-**Not supported: `./gradlew`, `./local-development`.** Path-qualified commands run
-repo-controlled code, and the engine refuses to allow any command whose path is
-outside its trusted directories (`command path outside trusted dirs`). A rule
-cannot override that, so these are not offered as starter rules; supporting them
-would need an engine extension (for example a per-repo list of trusted relative
-scripts).
+**Project layer and path-qualified scripts (Copilot).** A checkout can ship rules
+in `<repo>/.github/permission-manager/*.json`. They load as an ask/deny-only layer
+(like the Claude project layer, without needing `PERMISSION_MANAGER_PROJECT_RULES`).
+An `allow` section is honoured only when you trust the project: list its root (or
+the main worktree root) in `~/.config/permission-manager/trusted-projects`, one
+directory per line, `#` comments, leading `~` expanded. The file must live outside
+the repo. Untrusted projects with an `allow` section are skipped with a note.
+Trusted project files may only use `version`, `danger`, `regex` and `allow`; they
+are as trusted as the repo's code, so trust only repos you control.
+
+For a trusted project, a path-qualified command such as `./gradlew` resolves
+lexically against the command's directory and counts as inside the project only if
+it stays under the trusted root (no `..` escapes, no variables) and its real path
+(after symlinks) does too. Rules then match it by its project-relative name
+(`"cmd": ["./gradlew"]`), so they can allow by subcommand and leave the rest to the
+normal flow. See `examples/copilot-pega-project-rules.json`: `./gradlew` is allowed
+only for local tasks (`test`, `build`, `check`, `compileJava`, `dependencies`,
+`dependencyInsight`, `tasks`, `projects`, `properties`; `publish`, `clean`,
+`--init-script` and the like pass through), and `./local-development` only for
+`help`, `status`, `doctor`, `version-check` and `logs`; `start`, `stop`, `restart`,
+`delete`, `upgrade` and the rest still prompt. Copy the file to the repo's
+`.github/permission-manager/` and trust the repo. Claude behaviour is unchanged.
 
 **Known gap.** Under `env -C`, the danger-side checks of relative operands
 (secret paths, write targets) still resolve against the hook's `cwd`, not `<dir>`.
 Allow-side path checks use `<dir>`.
 
-**Testing the interaction with Copilot's assisted mode.** How a hook `allow` or
-`ask` interacts with the LLM judge of assisted mode is not documented and has not
-been verified. To test without touching your live config:
+**Interaction with Copilot's assisted mode (verified on 1.0.118).** Tested with a
+scratch `COPILOT_HOME` (`defaultPermissionMode: assisted`, a `hooks/*.json`
+`preToolUse` hook) via `copilot -p ... --assisted-approval --no-ask-user`, reading
+`events.jsonl`:
 
-1. Make a scratch home and hook file:
-   `export COPILOT_HOME=$(mktemp -d)`; create `$COPILOT_HOME/hooks/test.json`
-   with a `preToolUse` entry (`"bash"`: an absolute script path that prints
-   `{"permissionDecision":"allow"}` for `sleep 1`, and nothing otherwise).
-2. Run `copilot` with that `COPILOT_HOME` (log in again if needed) in assisted mode and ask it to run
-   `sleep 1`, then a command the judge would normally ask about.
-3. Check whether the hook allow skips the prompt/judge and whether `ask` forces a
-   prompt. Repeat with `permissionDecision: "deny"` and look at what the agent is
-   shown.
+- hook `allow`: no `permission.requested` event; the command ran with no judge
+  call and no prompt.
+- hook `ask`: a `permission.requested` event with `kind: "hook"` and the hook's
+  reason; in assisted mode the judge answered it (`permission.completed`,
+  `decisionSource: "assisted_approval"`), so `ask` means "defer to the normal
+  flow", not "always prompt you".
+- hook `deny`: the tool failed with `Denied by preToolUse hook: <reason>`, and the
+  agent saw the reason.
+- In `-p` mode `toolArgs` arrived as a JSON object rather than a string; the gate
+  accepts both. Passing `COPILOT_GITHUB_TOKEN` in the environment was enough to
+  authenticate a scratch home.
+
+To repeat: make a scratch home with that hook (allow for `sleep 1`, ask and deny
+for two marker echoes), run
+`COPILOT_HOME=<scratch> copilot -C <scratch-cwd> -p "<run the three commands>" --assisted-approval --no-ask-user`,
+then filter `permission.*` events in `<scratch>/session-state/*/events.jsonl`.
+Whether `ask` forces a human prompt in non-assisted (default) mode was not tested.
 
 ## Audit log
 
