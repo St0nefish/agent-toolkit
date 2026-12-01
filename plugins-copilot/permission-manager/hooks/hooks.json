@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh",
+        "matcher": "bash",
+        "env": {
+          "PERMISSION_MANAGER_HOST": "copilot"
+        },
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

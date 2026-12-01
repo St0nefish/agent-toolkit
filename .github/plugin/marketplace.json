@@ -139,6 +139,15 @@
       "description": "Agent-scripted FreeCAD modelling with a live-reload GUI loop — the agent writes the model, the human pans, rotates and steers, the model updates in place with the camera untouched",
       "name": "freecad",
       "source": "./plugins-copilot/freecad"
+    },
+    {
+      "author": {
+        "name": "Logan Gagne"
+      },
+      "category": "development",
+      "description": "Deterministic PreToolUse gate for Bash: allows provably read-only commands, asks on danger rules (force push, history destruction, pipe-to-shell, secret upload, persistence writes, broad rm), and otherwise stays silent so the normal permission flow decides.",
+      "name": "permission-manager",
+      "source": "./plugins-copilot/permission-manager"
     }
   ]
 }

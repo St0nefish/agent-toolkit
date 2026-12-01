@@ -354,7 +354,7 @@ A handful of surfaces are intentionally CLI-specific:
 | `sf-code-review` plugin | Copilot only | Depends on Copilot CLI cross-family multi-model review orchestration |
 | `meal-planning` plugin | Claude only | Non-dev domain plugin; only development plugins are mirrored to Copilot |
 | `inbox` plugin | Claude only (for now) | Copilot mirror deferred: needs camelCase hooks and a `commands/` surface |
-| `permission-manager` plugin | Claude only | v3 targets Claude Code's PreToolUse decision protocol and auto-mode classifier; no Copilot mirror |
+| `permission-manager` plugin | Both | Same `gate.sh`; detects the host from the payload (`toolName`/`toolArgs` vs `tool_name`/`tool_input`) and emits flat `permissionDecision` output for Copilot. Copilot-only rules live in `rules.d/copilot/` |
 
 ### Claude Desktop / Cowork as a consumer surface
 
