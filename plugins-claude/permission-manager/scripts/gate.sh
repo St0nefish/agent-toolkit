@@ -81,7 +81,7 @@ IFS= read -r -d '' INPUT || true
 # Missing dependency: pass through, with one stderr note per session.
 note_missing() {
   local sid="nosession" dir marker
-  [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[1]}"
+  [[ "$INPUT" =~ \"(session_id|sessionId)\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[2]}"
   dir="${TMPDIR:-/tmp}/permission-manager-${UID:-0}"
   marker="$dir/missing-$1-$sid"
   [[ -e "$marker" ]] && return 0
@@ -96,14 +96,42 @@ for _dep in jq shfmt; do
 done
 unset _dep
 
-# One jq pass over the hook payload: tool, mode, cwd, command (NUL separated).
+# One jq pass over the hook payload: tool, mode, cwd, command, native flag (NUL
+# separated). Two payload shapes are read: Claude Code's (tool_name, tool_input
+# object) and Copilot CLI's native one (toolName, toolArgs as a JSON string; a
+# toolArgs that is not valid JSON yields an empty command and so a passthrough).
 mapfile -d '' -t F < <(printf '%s' "$INPUT" | "${TO[@]}" jq -j '
-  [(.tool_name // ""), (.permission_mode // ""), (.cwd // ""), (.tool_input.command // "")]
+  (.toolArgs | if type == "string" then (try fromjson catch null) else . end) as $args
+  | [(.tool_name // .toolName // ""), (.permission_mode // ""), (.cwd // ""),
+     (.tool_input.command // ($args | objects | .command) // ""),
+     (if has("toolName") or has("toolArgs") then "1" else "" end)]
   | map(tostring | gsub("\u0000"; "")) | join("\u0000") + "\u0000"' 2>/dev/null)
-[[ ${#F[@]} -eq 4 ]] || exit 0
-TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}"
+[[ ${#F[@]} -eq 5 ]] || exit 0
+TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}" NATIVE="${F[4]}"
 
-[[ "$TOOL" == "Bash" ]] || exit 0
+# Host: PERMISSION_MANAGER_HOST (claude|copilot) wins (both plugins' hooks.json
+# pin it, since Copilot also sends the Claude-named payload to Claude-style
+# hooks). Unpinned, only the payload shape decides: Copilot's native
+# toolName/toolArgs means Copilot, everything else stays Claude (nested output).
+# Environment markers such as COPILOT_CLI are deliberately ignored: they can leak
+# into a Claude Code session and would silently drop its ask/deny output.
+HOST=claude
+case "${PERMISSION_MANAGER_HOST:-}" in
+  copilot | claude) HOST="$PERMISSION_MANAGER_HOST" ;;
+  *) [[ -n "$NATIVE" ]] && HOST=copilot ;;
+esac
+
+if [[ "$HOST" == copilot ]]; then
+  [[ "$TOOL" == bash || "$TOOL" == Bash ]] || exit 0
+  # Copilot's allow-all (COPILOT_ALLOW_ALL, read from the launch environment)
+  # stands in for Claude's bypassPermissions: stay silent.
+  _aa="${COPILOT_ALLOW_ALL:-}"
+  _aa="${_aa//[[:space:]]/}"
+  case "${_aa,,}" in true | 1 | yes | on | y) exit 0 ;; esac
+  unset _aa
+else
+  [[ "$TOOL" == "Bash" ]] || exit 0
+fi
 [[ "$MODE" == "bypassPermissions" ]] && exit 0
 [[ -n "${CMD//[[:space:]]/}" ]] || exit 0
 [[ -n "$HOOK_CWD" ]] || HOOK_CWD="$PWD"
@@ -113,7 +141,11 @@ TOOL="${F[0]}" MODE="${F[1]}" HOOK_CWD="${F[2]}" CMD="${F[3]}"
 # created under umask 077 (file 600, new dirs 700); an existing regular file we
 # own is narrowed to 600 (never through a symlink).
 audit_write() {
-  local log="${PERMISSION_AUDIT_LOG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/permission-audit.jsonl}"
+  local log="${PERMISSION_AUDIT_LOG:-}" base
+  if [[ -z "$log" ]]; then
+    if [[ "$HOST" == copilot ]]; then base="${COPILOT_HOME:-$HOME/.copilot}"; else base="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; fi
+    log="$base/permission-audit.jsonl"
+  fi
   [[ -n "$1" ]] || return 0
   (
     umask 077
@@ -129,7 +161,7 @@ audit_write() {
 # audit line per session (marker scheme of note_missing). Never blocks.
 note_rules() {
   local sid="nosession" dir marker
-  [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[1]}"
+  [[ "$INPUT" =~ \"(session_id|sessionId)\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_.-]+)\" ]] && sid="${BASH_REMATCH[2]}"
   dir="${TMPDIR:-/tmp}/permission-manager-${UID:-0}"
   marker="$dir/rules-error-$sid"
   [[ -e "$marker" ]] && return 0
@@ -157,12 +189,12 @@ add_layer() { # add_layer NAME DIR
   # ignored: a checkout must never be able to widen permissions.
   # Only a redirected location can point a layer into the repository; the repo
   # root is looked up once, and only when such a directory actually exists.
-  if [[ "$1" != project && (-n "${PERMISSION_MANAGER_RULES_PATH:-}" || -n "${XDG_CONFIG_HOME:-}") && -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
+  if [[ "$1" != *project && (-n "${PERMISSION_MANAGER_RULES_PATH:-}" || -n "${XDG_CONFIG_HOME:-}") && -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
     REPO_TOP_DONE=1
     REPO_TOP=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || REPO_TOP=""
     [[ -n "$REPO_TOP" ]] && REPO_TOP=$(realpath -m -- "$REPO_TOP" 2>/dev/null || printf '%s' "$REPO_TOP")
   fi
-  if [[ "$1" != project && -n "$REPO_TOP" ]]; then
+  if [[ "$1" != *project && -n "$REPO_TOP" ]]; then
     real=$(realpath -m -- "$2" 2>/dev/null) || real="$2"
     if [[ "$real" == "$REPO_TOP" || "$real" == "$REPO_TOP"/* ]]; then
       note_rules "ignoring rule directory $2: it is inside the repository ($REPO_TOP)"
@@ -221,11 +253,11 @@ resolve_layers() {
   # The key hashes the path and content of every input (cat follows symlinks,
   # so a rule file linked into a dotfiles checkout is tracked too).
   if command -v sha256sum >/dev/null 2>&1; then
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | sha256sum)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | shasum -a 256)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | shasum -a 256)
   else
-    key=$({ printf '%s\n' "${inputs[@]}" && cat "${inputs[@]}"; } 2>/dev/null | cksum)
+    key=$({ printf '%s\n' "${inputs[@]}" "${layer_names[@]}" && cat "${inputs[@]}"; } 2>/dev/null | cksum)
   fi
   if [[ -z "$key" ]]; then
     note_rules "cannot hash rule files; using the shipped rules only"
@@ -271,15 +303,55 @@ else
     *) add_layer system "/etc/claude-code/permission-manager.d" ;;
   esac
   add_layer user "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/rules.d"
+  # Host-specific rules load after (so they win over) the shared user rules.
+  [[ "$HOST" == copilot ]] && add_layer user "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/rules.d/copilot"
 fi
 if [[ "${PERMISSION_MANAGER_PROJECT_RULES:-}" == 1 ]]; then
   _top=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) && add_layer project "$_top/.claude/permission-manager"
   unset _top
 fi
+# Copilot project layer: <repo>/.github/permission-manager/*.json. Its ask/deny
+# rules always load. Its allow rules, and path-qualified scripts inside the repo
+# (./gradlew), need the repository listed in trusted-projects (user config, never
+# read from inside the repository): a cloned repo cannot grant itself an allow.
+PROJ=""
+trusted_project() { # trusted_project TOP — TOP (or its main worktree) is listed in trusted-projects
+  local f="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager/trusted-projects" line real top="$1" main="" common
+  [[ -f "$f" ]] || return 1
+  real=$(realpath -m -- "$f" 2>/dev/null) || return 1
+  [[ "$real" == "$top"/* ]] && return 1
+  common=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+  [[ "${common##*/}" == .git ]] && main=$(realpath -m -- "${common%/*}" 2>/dev/null)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -n "$line" ]] || continue
+    [[ "$line" == "~" || "$line" == "~/"* ]] && line="${HOME:-/nonexistent}${line#\~}"
+    [[ "$line" == /* ]] || continue
+    real=$(realpath -m -- "$line" 2>/dev/null) || continue
+    [[ "$real" == "$top" || (-n "$main" && "$real" == "$main") ]] && return 0
+  done <"$f"
+  return 1
+}
+if [[ "$HOST" == copilot ]]; then
+  _top=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) && _top=$(realpath -m -- "$_top" 2>/dev/null)
+  if [[ -n "${_top:-}" ]]; then
+    trusted_project "$_top" && PROJ="$_top"
+    if [[ -n "$PROJ" ]]; then
+      add_layer tproject "$_top/.github/permission-manager"
+    else
+      add_layer project "$_top/.github/permission-manager"
+    fi
+  fi
+  unset _top
+fi
 ((${#layer_files[@]} > 0)) && resolve_layers
 
+LITS=false # literal variable resolution (lits.jq): Copilot, or PERMISSION_MANAGER_LITERALS=1
+[[ "$HOST" == copilot || "${PERMISSION_MANAGER_LITERALS:-}" == 1 ]] && LITS=true
 BASE_ARGS=(-L "$HERE" --arg cmd "$CMD" --arg cwd "$HOOK_CWD" --arg home "${HOME:-/nonexistent}"
-  --arg push_target "$PUSH_TARGET"
+  --argjson lits "$LITS" --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
   --slurpfile paths "$RULES/paths.json" --slurpfile danger "$RULES/danger.json")
 JQ_ARGS=("${BASE_ARGS[@]}" --slurpfile tools "$RULES/tools.json"
   --slurpfile allow "$RULES/allow.json" --slurpfile regex "$RULES/regex.json")
@@ -328,7 +400,7 @@ engine_failed() {
     oversize "analysis over ${TO[1]:-?} s"
   elif [[ "$msg" == *"Exceeds depth limit"* ]]; then
     oversize "syntax tree too deep for jq"
-  elif [[ "$msg" == *"shfmt operator probe failed"* || "$msg" == *"jq: parse error: "* ]]; then
+  elif [[ "$msg" == *"shfmt operator probe failed"* || "$msg" == *"parse error: "* ]]; then
     return 1
   else
     ask_reason "permission-manager: could not analyse command (engine exit $1) [engine-error]"
@@ -445,15 +517,73 @@ resolve_check() {
 
 # git_clean DIR — true only if DIR is inside a git repo whose repo-local config
 # (includes followed) sets none of the keys that make read-only git commands
-# run programs. One git call; global/system config are not consulted.
+# run programs, except the harmless values git_key_benign accepts. One git call
+# (two when extensions.worktreeConfig is on); global/system config are not read.
 GIT_EXEC_KEYS='^(core\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy|attributesfile|worktree|alternaterefscommand)|sequence\.editor|diff\..*\.(textconv|command)|diff\.external|filter\..*|merge\..*\.driver|credential\..*helper|alias\..*|include\..*|includeif\..*|pager\..*|gpg\..*program|uploadpack\.packobjectshook|remote\..*\.(uploadpack|receivepack|proxy)|protocol\.(ext\.)?allow|url\..*\.(insteadof|pushinsteadof)|submodule\..*|extensions\.worktreeconfig)$'
+
+# git_key_benign KEY VALUE — a matched config key that cannot run a program for
+# the read-only commands the gate allows. Sets WTCFG=1 for a true
+# extensions.worktreeConfig. Anything not listed here is rejected.
+#  - extensions.worktreeConfig: only makes git read config.worktree, which the
+#    --local read does not see, so git_clean reads that scope too.
+#  - core.hooksPath: hooks run for commit, checkout, merge and the like, never
+#    for the read-only commands allowed here; accepted only as a plain relative
+#    path (no .., ~ or variable), i.e. repo code already checked out. Hook-firing
+#    commands a user rule allows (fetch runs reference-transaction) are the rule
+#    author's call.
+#  - pager.<cmd>: a boolean or a known pager without arguments that can run
+#    code (core.pager stays rejected: it applies to every command).
+#  - alias.<name>: git ignores an alias that shadows a built-in, and the engine
+#    only allows built-in subcommands, so a plain alias is never run; a "!"
+#    shell alias, or one starting with an option (-c core.pager=...), is not
+#    accepted.
+git_key_benign() {
+  local k="${1,,}" v="$2"
+  case "$k" in
+    extensions.worktreeconfig)
+      case "${v,,}" in false | no | off | 0) ;; true | yes | on | 1 | "") WTCFG=1 ;; *) return 1 ;; esac
+      ;;
+    core.hookspath)
+      [[ "$v" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ && "/$v/" != */../* ]] || return 1
+      ;;
+    pager.*)
+      [[ "$v" =~ ^(true|false|yes|no|on|off|0|1|cat|more|less( -[FRSXKqi]+)*|delta)$ || -z "$v" ]] || return 1
+      ;;
+    alias.*)
+      [[ "$v" =~ ^[A-Za-z0-9] ]] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
 git_clean() {
-  local rc=0
+  local scope rc rec k v
+  local -a recs
+  WTCFG=0
   command -v git >/dev/null 2>&1 || return 1
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    "${TO[@]}" git -C "$1" config --local --includes --get-regexp "$GIT_EXEC_KEYS" \
-    </dev/null >/dev/null 2>&1 || rc=$?
-  [[ $rc -eq 1 ]] # 1 = no such key; 0 = a key matched; 128 = not a repo / error
+  for scope in --local --worktree; do
+    [[ "$scope" == --worktree && "$WTCFG" != 1 ]] && break
+    recs=()
+    mapfile -d '' -t recs < <(
+      GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        "${TO[@]}" git -C "$1" config "$scope" --includes --null --get-regexp "$GIT_EXEC_KEYS" \
+        </dev/null 2>/dev/null
+      printf 'rc=%s\0' "$?"
+    )
+    rec="${recs[-1]:-}"
+    [[ "$rec" == rc=* ]] || return 1
+    rc="${rec#rc=}"
+    unset 'recs[-1]'
+    # 1 = no such key; 0 = keys matched; 128 = not a repository / error
+    [[ "$rc" == 1 || "$rc" == 0 ]] || return 1
+    for rec in ${recs[@]+"${recs[@]}"}; do
+      k="${rec%%$'\n'*}" v=""
+      # No newline = bare key = boolean true in git; read the worktree scope
+      # for it (and for an empty value) rather than assume false.
+      if [[ "$rec" == *$'\n'* ]]; then v="${rec#*$'\n'}"; else v="true"; fi
+      git_key_benign "$k" "$v" || return 1
+    done
+  done
+  return 0
 }
 
 # ---------- state-checked deletes ----------
@@ -492,14 +622,27 @@ repo_ok() { # repo_ok DIR — git_clean (bounded by PTO) and no grafts file, cac
 # (bare/locked/prunable/detached words seen). Non-zero on any failure.
 load_wts() {
   local -a f=()
-  local x i=-1
+  local x i=-1 fb=0
   WT_PATH=() WT_REAL=() WT_BRANCH=() WT_HEAD=() WT_FLAG=()
+  # git before 2.36 has no worktree list -z (usage error, exit 129): read the
+  # newline form instead, one field per line, and accept only known keywords so
+  # a path holding a newline cannot forge a field.
   mapfile -d '' -t f < <(
-    pgit "$1" worktree list --porcelain -z
-    printf 'rc=%s\0' "$?"
+    pgit "$1" worktree list --porcelain -z 2>/dev/null
+    rc=$?
+    if ((rc == 129)); then
+      printf '@fallback\0'
+      pgit "$1" worktree list --porcelain | tr '\n' '\0'
+      rc=${PIPESTATUS[0]}
+    fi
+    printf 'rc=%s\0' "$rc"
   )
   [[ "${f[-1]:-}" == rc=0 ]] || return 1
   unset 'f[-1]'
+  if [[ "${f[0]:-}" == @fallback ]]; then
+    fb=1
+    f=("${f[@]:1}")
+  fi
   for x in "${f[@]}"; do
     case "$x" in
       "worktree "*)
@@ -512,7 +655,8 @@ load_wts() {
         case "$x" in
           "HEAD "*) WT_HEAD[i]="${x#HEAD }" ;;
           "branch "*) WT_BRANCH[i]="${x#branch }" ;;
-          *) WT_FLAG[i]+="${x%% *} " ;;
+          bare | detached | locked* | prunable*) WT_FLAG[i]+="${x%% *} " ;;
+          *) ((fb)) && return 1 || WT_FLAG[i]+="${x%% *} " ;;
         esac
         ;;
     esac
@@ -689,8 +833,15 @@ demote_deletes() {
 }
 
 emit() { # emit HOOK_JSON AUDIT_JSON
+  local out="$1" flat
   audit_write "$2"
-  printf '%s\n' "$1"
+  # Copilot reads flat fields; the engine renders Claude's nested hookSpecificOutput.
+  if [[ "$HOST" == copilot ]]; then
+    flat=$(printf '%s' "$out" | "${TO[@]}" jq -c '.hookSpecificOutput | {permissionDecision, permissionDecisionReason}' 2>/dev/null) || flat=""
+    [[ -n "$flat" ]] || exit 0
+    out="$flat"
+  fi
+  printf '%s\n' "$out"
   exit 0
 }
 
@@ -705,12 +856,14 @@ split_extras() {
       s) ((${1} < MAX_DEPTH)) && queue+=("$(($1 + 1))"$'\t'1$'\t'"${item#*$'\t'}") ;;
       r | a | x) cands+=("$item") ;;
       g) gits+=("${item#*$'\t'}") ;;
+      c) chdirs+=("${item#*$'\t'}") ;;
+      t) tscripts+=("${item#*$'\t'}") ;;
       w) [[ "$2" == 0 ]] && writes+=("$item") ;;
     esac
   done
 }
 
-queue=() cands=() gits=() writes=()
+queue=() cands=() gits=() chdirs=() tscripts=() writes=()
 RES=()
 if ((${#CMD} > MAX_CMD_BYTES)); then
   oversize "over $MAX_CMD_BYTES characters" && emit "${RES[2]}" "${RES[3]}"
@@ -738,6 +891,15 @@ if [[ "${RES[0]}" == ALLOW ]]; then
   if ((${#gits[@]} > 0)); then
     ((${#gits[@]} == 1)) || exit 0
     git_clean "${gits[0]}" || exit 0
+  fi
+  if ((${#tscripts[@]} > 0)); then
+    # The engine resolved each script lexically inside the trusted project; a
+    # symlink must not lead out of it.
+    real=$(realpath -m -- "$PROJ" 2>/dev/null) || exit 0
+    for _s in "${tscripts[@]}"; do
+      _r=$(realpath -m -- "$_s" 2>/dev/null) || exit 0
+      [[ "$_r" == "$real"/* ]] || exit 0
+    done
   fi
   if ((${#cands[@]} > 0)); then
     resolve_check "${cands[@]}" || exit 0

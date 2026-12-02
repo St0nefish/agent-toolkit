@@ -34,7 +34,8 @@ ASK	git restore --staged --worktree .
 ASK	git restore --source=HEAD~1 .
 ASK	git restore :/
 PASS	git restore file.txt
-PASS	git restore --staged file.txt
+PASS	git restore --staged --worktree file.txt
+ALLOW	git restore --staged file.txt
 ASK	git stash drop
 ASK	git stash clear
 PASS	git stash

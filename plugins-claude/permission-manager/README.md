@@ -144,8 +144,20 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   `extensions.worktreeConfig` (whose `config.worktree` the `--local` read
   would not see). A match, a directory that is not a repository, a
   non-literal `-C`, or git units in more than one directory passes through.
-  Other `protocol.*.allow` keys are ignored. A repository that sets
-  `core.hooksPath` therefore never gets git allows.
+  Other `protocol.*.allow` keys are ignored. Four keys are accepted when
+  their value cannot run a program for the read-only commands allowed here:
+  `extensions.worktreeConfig=true` (then `config.worktree` is read with
+  `--worktree` and held to the same rules); `core.hooksPath` as a plain
+  relative path inside the repository (hooks fire on commit, checkout and
+  the like, never on read-only commands; `..`, `~`, absolute paths and
+  variables are rejected); `pager.<cmd>` set to a boolean, `cat`, `more`,
+  `less` with display flags, or `delta` (`core.pager` stays rejected); and
+  `alias.<name>` whose value does not start with `!` or `-` (git never lets
+  an alias shadow a built-in, and the engine only allows built-in
+  subcommands, so a plain alias is never run). `core.fsmonitor`,
+  `core.sshCommand`, `credential.helper`, `include.path`,
+  `url.*.insteadOf`, diff/merge/filter drivers and `textconv` always pass
+  through.
 - **State-checked branch and worktree deletes.** An ask whose every danger id
   is `git-branch-force-delete` or `git-worktree-remove-force` is demoted to a
   passthrough (never an allow) when the repository shows that nothing would be
@@ -244,7 +256,7 @@ order:
 |---|---|---|---|
 | shipped | `scripts/rules/*.json` | allow, ask, deny | n/a |
 | system | `/etc/claude-code/permission-manager.d/*.json` (macOS: `/Library/Application Support/ClaudeCode/permission-manager.d/*.json`) | allow, ask, deny | yes |
-| user | `${XDG_CONFIG_HOME:-$HOME/.config}/permission-manager/rules.d/*.json` | allow, ask, deny | yes |
+| user | `${XDG_CONFIG_HOME:-$HOME/.config}/permission-manager/rules.d/*.json`, plus `rules.d/copilot/*.json` on Copilot only (see [Copilot CLI](#copilot-cli)) | allow, ask, deny | yes |
 | project | `<git toplevel>/.claude/permission-manager/*.json`, only with `PERMISSION_MANAGER_PROJECT_RULES=1` | ask, deny only | no |
 
 The location does not depend on `CLAUDE_CONFIG_DIR`, so one policy covers several
@@ -291,6 +303,22 @@ A layer file:
   note, so an update that drops a shipped id does not take your file with it.
 - Added allow entries still pass every existing check: resolved words, secret
   paths, redirects, `resolve_check` and `git_clean`.
+- **Sensitive paths.** The only location-based guard: a command that names a
+  sensitive path (as an argument, a redirect target or the `git -C`/`env -C`
+  directory) is never auto-allowed, wherever it runs. The shipped list is
+  `secret_prefixes` in `rules/paths.json` (`~/.ssh`, `~/.gnupg`, `~/.aws`,
+  `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`,
+  `/etc/shadow`, browser profiles, keyrings, ...; the entry string is its id).
+  A system or user file extends or trims it:
+
+  ```json
+  { "version": 1,
+    "sensitive_paths": { "add": ["~/work/secrets", "/srv/vault"], "disable": ["~/.mozilla"] } }
+  ```
+
+  Entries are `~/...` or absolute paths and cover everything below them.
+  `disable` is user/system only; project layers may only `add`. Name-based
+  checks (`id_rsa`, `.env`, ...) are separate and stay on.
 - The state-checked demotion keys on the two shipped ids
   `git-branch-force-delete` and `git-worktree-remove-force`. `disable` either
   to never ask for that delete; to always ask, even when nothing would be lost,
@@ -557,10 +585,151 @@ only whitelisted environment assignments (`LC_*`, `LANG`, `TZ`, `TERM`,
   ps`/`logs` are). `docker logs` and `journalctl` can still print whatever a
   service logged.
 
+## Copilot CLI
+
+The same `scripts/gate.sh` runs under GitHub Copilot CLI (a `preToolUse` hook,
+`plugins-copilot/permission-manager/hooks/hooks.json`, `timeoutSec` 10). Claude
+behaviour is unchanged: everything below is selected by the host.
+
+Install (marketplace entry in `.github/plugin/marketplace.json`):
+
+```sh
+copilot plugin marketplace add St0nefish/agent-toolkit
+copilot plugin install permission-manager@agent-toolkit
+```
+
+**Host detection.** `PERMISSION_MANAGER_HOST=claude|copilot` wins; both plugins'
+`hooks.json` pin it (Copilot also sends the Claude-named payload to Claude-style
+hooks, so the shape alone can't tell the hosts apart there). Unpinned, only the
+payload shape decides: a native `toolName`/`toolArgs` payload means Copilot,
+anything else is Claude. Environment markers such as `COPILOT_CLI` are ignored on
+purpose, since a leaked variable would make Claude Code drop ask/deny output. Both payload shapes are read: native
+`{sessionId, cwd, toolName: "bash", toolArgs: "<JSON string>" or object}` and the
+Claude-named `{session_id, tool_name, tool_input}`. Unparsable `toolArgs`, other
+tools and relative `cwd` stay silent.
+
+**Output.** Copilot gets flat
+`{"permissionDecision": "allow|ask|deny", "permissionDecisionReason": "..."}`;
+Claude keeps the nested `hookSpecificOutput`. Passthrough prints nothing on both.
+
+**Allow-all.** `COPILOT_ALLOW_ALL` set to a truthy value (`true`, `1`, `yes`, `on`)
+makes the gate silent, the equivalent of Claude's `bypassPermissions`. It is read
+from the environment the hook inherits at launch; an in-session `/yolo` or
+`/allow-all` toggle is probably not visible to the hook (not verified).
+
+**Audit log.** `${PERMISSION_AUDIT_LOG:-${COPILOT_HOME:-$HOME/.copilot}/permission-audit.jsonl}`.
+
+**Copilot-only user rules.** The user layer also loads
+`${XDG_CONFIG_HOME:-$HOME/.config}/permission-manager/rules.d/copilot/*.json`
+(after `rules.d/*.json`) when the host is Copilot; Claude never reads it, so
+Copilot-specific rules cannot change the Claude setup. It is skipped when
+`PERMISSION_MANAGER_RULES_PATH` is set.
+`examples/copilot-user-rules.json` is a starter set to copy there:
+
+| Rule id | Effect |
+|---|---|
+| `user.no-cd` | **deny** `cd`, `pushd`, `popd` anywhere in the command (also `(cd x && ...)`, `bash -c`). `git -C` and `-C`/`--directory` flags are not affected |
+| `user.sleep` | allow `sleep` |
+| `user.gh-api-get` | allow `gh api` with GET only: no `-X`/`--method` other than GET, no `-f`/`-F`/`--field`/`--input` |
+| `user.git-fetch` | allow `git fetch [remote] [ref]` (no `src:dst` or `+` refspecs, no `--upload-pack`) |
+| `user.git-add` | allow `git add` (secret paths and `-f` still pass through) |
+| `user.mkdir`, `user.touch` | allow plain `mkdir -p`/`touch`; passes through for `~`, `..`, dotfile/persistence names and system directories |
+| `user.docker-inspect` | allow `docker inspect` only with `-f`/`--format` and a plain field template (`{{.State.Status}}`); a template naming `Env` or `Config`, `{{json .}}`, and `inspect` without a format (which dumps the container environment) pass through |
+| `user.gh-read` | allow `gh run`/`pr`/`issue` `view`/`list` (no `--web`; `run watch`, `download`, `rerun` and every mutating subcommand pass through) |
+| `user.awk-print` | allow `awk [-F sep] '{print $1, $NF}'` (optionally with a `/re/` guard); any program with `system(`, pipes, `>` or `getline` passes through |
+
+Shipped additions for every host: `git grep`, `git ls-tree` and `git show-ref`
+join the read-only git commands (`-O`/`--open-files-in-pager` still passes
+through), and `git restore --staged` (index only, no `--worktree`/`--source`/`-p`)
+is allowed.
+
+**Literal variables and loops (Copilot only; `PERMISSION_MANAGER_LITERALS=1`
+opts Claude in).** `X=README.md; cat $X` is classified and path-checked as
+`cat README.md`; `FOO=bar cmd` classifies `cmd`; and
+`for f in a b; do cat $f; done` classifies the body once per item (at most 20).
+Only plain words of `[A-Za-z0-9_./:@%+,=-]` count: no quotes hiding a space,
+glob, tilde, substitution or escape. A variable is forgotten as soon as a later
+statement mentions its name in any other way (`read X`, `(X=2; ...)`, `${X:=y}`).
+`PATH`, `IFS`, `LD_*`, `BASH_*`, `GIT_*`, `*PAGER`, `*EDITOR`, `HOME`, `*_OPTS`,
+`*PROXY` and similar names are never resolved or accepted as prefixes.
+Everything else stays a passthrough.
+
+**Why `cd` is denied.** The aim is to keep the agent's shell anchored in the
+project directory, not to ban directories: a `cd` moves the parent shell for
+every later command. The deny reason is the rule's own `reason` field (edit it in
+your copy) and tells the agent: *do not cd; run that single command in another
+directory with `env -C <abs dir> <cmd>`, or use `git -C <abs dir>`, or absolute
+paths*. In a chain each command needs its own `env -C`/`git -C`. Whether Copilot
+also surfaces `additionalContext` on a deny is undocumented, so the gate returns
+the reason only.
+
+**`env -C` and `git -C`.** `env -C <dir> <cmd>` (and `--chdir=<dir>`) runs a command
+in another directory in a child process. The gate treats `env` as a prefix wrapper,
+classifies the inner command normally and resolves its paths against `<dir>`.
+`env -C` is GNU coreutils only; stock macOS `env` lacks it (use `git -C` or
+absolute paths there). `git -C <dir>` and `env -C <dir>` are classified by the
+inner command alone, for any target directory (other repos and worktrees
+included): read-only inner commands are allowed, mutating ones pass through to
+the normal permission flow. Unresolved variables or substitutions in `<dir>` and
+sensitive paths (`~/.ssh`, ...) pass through, and the target repository's own
+config is checked as described under *Repo-local git config*, so a read-only
+git command cannot run code from it.
+
+**Project layer and path-qualified scripts (Copilot).** A checkout can ship rules
+in `<repo>/.github/permission-manager/*.json`. They load as an ask/deny-only layer
+(like the Claude project layer, without needing `PERMISSION_MANAGER_PROJECT_RULES`).
+An `allow` section is honoured only when you trust the project: list its root (or
+the main worktree root) in `~/.config/permission-manager/trusted-projects`, one
+directory per line, `#` comments, leading `~` expanded. The file must live outside
+the repo. Untrusted projects with an `allow` section are skipped with a note.
+Trusted project files may only use `version`, `danger`, `regex` and `allow`; they
+are as trusted as the repo's code, so trust only repos you control.
+
+For a trusted project, a path-qualified command such as `./gradlew` resolves
+lexically against the command's directory and counts as inside the project only if
+it stays under the trusted root (no `..` escapes, no variables) and its real path
+(after symlinks) does too. Rules then match it by its project-relative name
+(`"cmd": ["./gradlew"]`), so they can allow by subcommand and leave the rest to the
+normal flow. See `examples/copilot-pega-project-rules.json`: `./gradlew` is allowed
+only for local tasks (`test`, `build`, `check`, `compileJava`, `dependencies`,
+`dependencyInsight`, `tasks`, `projects`, `properties`; `publish`, `clean`,
+`--init-script` and the like pass through), and `./local-development` only for
+`help`, `status`, `doctor`, `version-check` and `logs`; `start`, `stop`, `restart`,
+`delete`, `upgrade` and the rest still prompt. Copy the file to the repo's
+`.github/permission-manager/` and trust the repo. Claude behaviour is unchanged.
+
+**Known gap.** Under `env -C`, the danger-side checks of relative operands
+(secret paths, write targets) still resolve against the hook's `cwd`, not `<dir>`.
+Allow-side path checks use `<dir>`.
+
+**Interaction with Copilot's assisted mode (verified on 1.0.118).** Tested with a
+scratch `COPILOT_HOME` (`defaultPermissionMode: assisted`, a `hooks/*.json`
+`preToolUse` hook) via `copilot -p ... --assisted-approval --no-ask-user`, reading
+`events.jsonl`:
+
+- hook `allow`: no `permission.requested` event; the command ran with no judge
+  call and no prompt.
+- hook `ask`: a `permission.requested` event with `kind: "hook"` and the hook's
+  reason; in assisted mode the judge answered it (`permission.completed`,
+  `decisionSource: "assisted_approval"`), so `ask` means "defer to the normal
+  flow", not "always prompt you".
+- hook `deny`: the tool failed with `Denied by preToolUse hook: <reason>`, and the
+  agent saw the reason.
+- In `-p` mode `toolArgs` arrived as a JSON object rather than a string; the gate
+  accepts both. Passing `COPILOT_GITHUB_TOKEN` in the environment was enough to
+  authenticate a scratch home.
+
+To repeat: make a scratch home with that hook (allow for `sleep 1`, ask and deny
+for two marker echoes), run
+`COPILOT_HOME=<scratch> copilot -C <scratch-cwd> -p "<run the three commands>" --assisted-approval --no-ask-user`,
+then filter `permission.*` events in `<scratch>/session-state/*/events.jsonl`.
+Whether `ask` forces a human prompt in non-assisted (default) mode was not tested.
+
 ## Audit log
 
 ALLOW, ASK and DENY decisions (not passthroughs) are appended as JSON lines to
 `${PERMISSION_AUDIT_LOG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/permission-audit.jsonl}`
+(on Copilot: `${COPILOT_HOME:-$HOME/.copilot}/permission-audit.jsonl`)
 with `ts`, `decision`, `reason`, `command` (first 200 characters only, for
 every decision) and `cwd`. The file is created with mode 600 (umask 077; a
 missing directory is created 700), and an existing log that is a regular file

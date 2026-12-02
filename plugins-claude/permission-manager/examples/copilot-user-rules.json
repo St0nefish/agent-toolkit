@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "danger": [
+    {
+      "id": "user.no-cd",
+      "cmd": ["cd", "pushd", "popd"],
+      "verdict": "deny",
+      "reason": "do not cd; run that single command in another directory with `env -C <abs dir> <cmd>`, or use `git -C <abs dir>`, or absolute paths"
+    }
+  ],
+  "allow": [
+    {
+      "id": "user.sleep",
+      "cmd": ["sleep"],
+      "paths": "none"
+    },
+    {
+      "id": "user.gh-api-get",
+      "cmd": ["gh"],
+      "args": {"arg_flags": {"-X": 1, "--method": 1, "-H": 1, "--header": 1, "-q": 1, "--jq": 1, "-t": 1, "--template": 1, "--hostname": 1, "--cache": 1}},
+      "paths": "none",
+      "when": [
+        {"pos": 1, "in": ["api"]},
+        {"lead_only": {"before": 1, "flags": []}},
+        {"max_pos": 2},
+        {"only": ["-X", "--method", "-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"]},
+        {"not": [{"flag_value_re": {"flags": ["-X", "--method"], "re": "^(?![Gg][Ee][Tt]$)"}}]}
+      ]
+    },
+    {
+      "id": "user.git-fetch",
+      "cmd": ["git"],
+      "sub": ["fetch"],
+      "args": {"arg_flags": {"--depth": 1, "--deepen": 1, "-j": 1, "--jobs": 1}},
+      "when": [
+        {"only": ["--all", "-a", "--prune", "-p", "--tags", "-t", "--no-tags", "-q", "--quiet", "-v", "--verbose", "--depth", "--deepen", "--unshallow", "-j", "--jobs", "-n", "--dry-run", "--no-recurse-submodules", "--prune-tags", "-P", "--atomic", "--no-auto-gc"]},
+        {"max_pos": 2},
+        {"all_pos_not_re": "[:+]"}
+      ]
+    },
+    {
+      "id": "user.git-add",
+      "cmd": ["git"],
+      "sub": ["add"],
+      "when": [
+        {"only": ["-A", "--all", "-u", "--update", "-n", "--dry-run", "-v", "--verbose", "-N", "--intent-to-add", "--ignore-errors", "--renormalize", "--sparse"]}
+      ]
+    },
+    {
+      "id": "user.mkdir",
+      "cmd": ["mkdir"],
+      "when": [
+        {"only": ["-p", "--parents", "-v", "--verbose"]},
+        {"min_pos": 1},
+        {"all_pos_not_re": "^~|(^|/)\\.\\.(/|$)|(^|/)\\.(bash|zsh|profile|ssh|gnupg|config|aws|kube|netrc|gitconfig|local)|^/(etc|usr|bin|sbin|boot|var|lib|root)(/|$)"}
+      ]
+    },
+    {
+      "id": "user.touch",
+      "cmd": ["touch"],
+      "when": [
+        {"only": ["-c", "--no-create", "-a", "-m"]},
+        {"min_pos": 1},
+        {"all_pos_not_re": "^~|(^|/)\\.\\.(/|$)|(^|/)\\.(bash|zsh|profile|ssh|gnupg|config|aws|kube|netrc|gitconfig|local)|^/(etc|usr|bin|sbin|boot|var|lib|root)(/|$)"}
+      ]
+    },
+    {
+      "id": "user.awk-print",
+      "cmd": ["awk"],
+      "args": {"arg_flags": {"-F": 1}},
+      "when": [
+        {"pos": 1, "re": "^(/[^/\\\\]*/\\s*)?\\{\\s*print(\\s+\\$(NF|[0-9]+)(\\s*,\\s*\\$(NF|[0-9]+))*)?\\s*\\}$"},
+        {"only": ["-F"]},
+        {"min_pos": 1}
+      ]
+    },
+    {
+      "id": "user.gh-read",
+      "cmd": ["gh"],
+      "args": {"arg_flags": {"-R": 1, "--repo": 1, "--json": 1, "-q": 1, "--jq": 1, "-t": 1, "--template": 1, "-L": 1, "--limit": 1, "-s": 1, "--state": 1, "-a": 1, "--author": 1, "-l": 1, "--label": 1, "-b": 1, "--base": 1, "-H": 1, "--head": 1, "-B": 1, "--branch": 1, "-w": 1, "--workflow": 1, "-e": 1, "--event": 1, "-u": 1, "--user": 1, "-c": 1, "--commit": 1, "--job": 1, "-S": 1, "--search": 1, "-A": 1, "--assignee": 1, "-m": 1, "--milestone": 1}},
+      "paths": "none",
+      "when": [
+        {"pos": 1, "in": ["run", "pr", "issue"]},
+        {"pos": 2, "in": ["view", "list"]},
+        {"lead_only": {"before": 1, "flags": []}},
+        {"max_pos": 3},
+        {"no": ["--web"]}
+      ]
+    },
+    {
+      "id": "user.docker-inspect",
+      "cmd": ["docker"],
+      "args": {"arg_flags": {"--context": 1, "-c": 1, "-H": 1, "--host": 1, "--config": 1, "-l": 1, "--log-level": 1, "-f": 1, "--format": 1, "--type": 1}},
+      "when": [
+        {"pos": 1, "in": ["inspect"]},
+        {"lead_only": {"before": 1, "flags": ["--context", "-c", "-l", "--log-level", "-D", "--debug"]}},
+        {"only": ["-f", "--format", "--type", "-s", "--size"]},
+        {"has": ["-f", "--format"]},
+        {"flag_value_re": {"flags": ["-f", "--format"], "re": "^(?!.*(?i:env|config))([^{}]|\\{\\{\\s*\\.[A-Za-z0-9_.]+\\s*\\}\\})*$"}}
+      ]
+    }
+  ]
+}

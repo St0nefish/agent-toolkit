@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "PERMISSION_MANAGER_HOST=copilot bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh || { echo 'permission-manager: gate.sh missing or failed; commands are NOT being gated' >&2; exit 2; }",
+        "matcher": "bash",
+        "env": {
+          "PERMISSION_MANAGER_HOST": "copilot"
+        },
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

@@ -20,6 +20,7 @@
 # paths(), so no node type can hide a command). Precedence: any danger hit =>
 # ASK/DENY; else any non-safe unit or structure => PASS; else ALLOW.
 include "pathclass";
+include "lits";
 
 ($tools[0]) as $T
 | ($allow[0]) as $A
@@ -46,7 +47,7 @@ include "pathclass";
    then ([range(0; 12) as $i | {key: $rops[$i], value: $rnames[$i]}]
          + [range(0; 4) as $i | {key: $bops[$i], value: (["|", "|&", "&&", "||"][$i])}]) | from_entries
    else error("shfmt operator probe failed") end) as $OPS
-| (.Stmts = $st[5:]) as $ast
+| (.Stmts = $st[5:]) | (if $lits then lits_rewrite else . end) as $ast
 | $ast
 | 200 as $MAX_UNITS
 
@@ -215,8 +216,9 @@ include "pathclass";
     . as $ws
     | ($spec.flags // []) as $fl | ($spec.arg_opts // []) as $ao | ($spec.long_arg_opts // []) as $lao
     | ($spec.stop_opts // []) as $so | ($spec.split_opts // []) as $sp | ($spec.unsafe_opts // []) as $uo
+    | ($spec.chdir_opts // []) as $cd
     | reduce range(0; $ws | length) as $i (
-        {skip: 0, done: false, start: null, stop: false, unknown: false, unsafe: false, assigns: [], split: null,
+        {skip: 0, done: false, start: null, stop: false, unknown: false, unsafe: false, assigns: [], split: null, chdir: [],
          posskip: ($spec.skip_positionals // 0)};
         if .done then .
         elif .skip > 0 then .skip -= 1
@@ -231,6 +233,9 @@ include "pathclass";
                   (if ($t | contains("=")) then .split = litw($t[(($t | index("=")) + 1):]) | .start = ($i + 1)
                    else .split = ($ws[$i + 1] // unw("missing")) | .start = ($i + 2) end) | .done = true
                 else (if ($nm | inlist($uo)) then .unsafe = true else . end)
+                  | (if ($nm | inlist($cd)) then
+                       .chdir += [if ($t | contains("=")) then litw($t[(($t | index("=")) + 1):]) else ($ws[$i + 1] // unw("missing")) end]
+                     else . end)
                   | if ($t | contains("=")) then (if ($nm | inlist($lao)) then . else .unknown = true end)
                     elif ($t | inlist($lao)) then .skip = 1
                     else .unknown = true end
@@ -248,6 +253,9 @@ include "pathclass";
                           | .done = true | .cdone = true
                         elif ($f | inlist($ao)) then
                           (if ($f | inlist($uo)) then .unsafe = true else . end)
+                          | (if ($f | inlist($cd)) then
+                               .chdir += [if $j < ($cs | length) - 1 then litw($cs[($j + 1):] | join("")) else ($ws[$i + 1] // unw("missing")) end]
+                             else . end)
                           | (if $j < ($cs | length) - 1 then . else .skip = 1 end) | .cdone = true
                         elif ($f | inlist($fl)) then (if ($f | inlist($uo)) then .unsafe = true else . end)
                         else .unknown = true end
@@ -292,11 +300,28 @@ include "pathclass";
         end;
         select(.out != null or .stop) | .out)) // null;
 
+  # env -C DIR: the inner command runs in DIR, so its relative operands resolve
+  # there (wd/wdraw, as for git -C). A directory that is not a plain literal
+  # (variable, glob, ~user, control character) makes the unit non-safe.
+  def apply_chdir($ds):
+    reduce $ds[] as $d (.;
+      (.wd // $cwd) as $w | (.wdraw // $cwd) as $wr
+      | (if $d.s == null or $d.s == "" or $d.glob or ($d.s | startswith("~")) or ($d.s | explode | any(.[]; . < 32 or . == 127)) then null
+         else ($d.s | canon_at($w)) end) as $c
+      | if $c == null then .unsafe += ["unresolved env -C directory"]
+        else .wd = $c | .wdraw = (if ($d.s | startswith("/")) then $d.s else $wr + "/" + $d.s end) | .chdir = true end);
+
   def unwrap($n):
     if $n > 8 then .unsafe += ["wrapper nesting too deep"]
     elif (.words | length) == 0 then .
     else (.words[0] | normname) as $nn
       | .name = $nn.name | .trusted = (.trusted and $nn.trusted)
+      | (if $proj != "" and ($nn.trusted | not) and $nn.name != null and (.words[0].s | test("^(\\./|/)")) then
+           (.wd // $cwd) as $w | (.words[0].s | canon_at($w)) as $c
+           | if $c != null and ($c | startswith($proj + "/"))
+             then .pname = "./" + $c[($proj | length + 1):] | .pscript = $c | .trusted = true
+             else . end
+         else . end)
       | if $nn.name != null and ($T.exec_wrappers[$nn.name] != null)
            and ((.words | exec_start($T.exec_wrappers[$nn.name])) as $k | $k != null and $k < (.words | length)) then
           (.words | exec_start($T.exec_wrappers[$nn.name])) as $k
@@ -309,6 +334,7 @@ include "pathclass";
           $T.wrappers[$nn.name] as $spec
           | (.words[1:] | wparse($spec)) as $r
           | .assigns += ($r.assigns | map(mkassign))
+          | (if ($r.chdir | length) > 0 then apply_chdir($r.chdir) else . end)
           | (if $r.split != null then
                .payloads += [([$r.split.ph] + (.words[1:][($r.start // 0):] | map(.ph))) | join(" ")]
                | .unsafe += ["env -S split string"]
@@ -335,7 +361,7 @@ include "pathclass";
 
   def gitnorm:
     (.words[1:]) as $ws
-    | (reduce range(0; $ws | length) as $i ({skip: 0, done: false, sub: null, start: null, c: [], unsafe: false, wd: $cwd, wdraw: $cwd};
+    | (reduce range(0; $ws | length) as $i ({skip: 0, done: false, sub: null, start: null, c: [], unsafe: false, wd: (.wd // $cwd), wdraw: (.wdraw // $cwd)};
         if .done then .
         elif .skip > 0 then .skip -= 1
         else ($ws[$i].s) as $t
@@ -571,12 +597,12 @@ include "pathclass";
       | .patflags = $pf
     else .patpos = -1 | .patterns = [] | .patflags = [] end;
 
-  def broad($set):
+  def broad($set; $wd):
     . as $w
     | if $w.s == null then ($set == "rm")
       else
         (if $w.glob then ($w.s | if contains("/") then (split("/") | .[:-1] | join("/") | if . == "" then "/" else . end) else "." end)
-         else $w.s end | canon) as $c
+         else $w.s end | canon_at($wd)) as $c
         | if $c == null then ($set == "rm")
           else $c == "/" or $c == $home or ($c | test("^/[^/]+$"))
                or ($set == "rm" and ($c == $cwd or ($cwd | startswith($c + "/")) or ($home | startswith($c + "/"))))
@@ -610,7 +636,7 @@ include "pathclass";
         | any($pa.flags[]; .n as $n | .v != null and any($c.flag_value_re.flags[]; . as $rf | $n | fmatch($rf; $danger)) and (.v | test($r)))
       elif $c | has("pattern_re") then ($c.pattern_re | rx) as $r | all($pa.patterns[]; . != null and test($r))
       elif $c | has("pattern_not_re") then ($c.pattern_not_re | rx) as $r | all($pa.patterns[]; . != null and (test($r) | not))
-      elif $c | has("broad_target") then ($u.xargs and $c.broad_target.set == "rm") or any($pa.pos[($c.broad_target.from - 1):][]; broad($c.broad_target.set))
+      elif $c | has("broad_target") then ($u.xargs and $c.broad_target.set == "rm") or any($pa.pos[($c.broad_target.from - 1):][]; broad($c.broad_target.set; $u.wd // $cwd))
       elif $c | has("git_c_re") then ($c.git_c_re | rx) as $r | any($u.gitc[]; test($r))
       elif $c | has("push_target_re") then
         # git push: any refspec destination (dst of src:dst, or the bare ref)
@@ -638,7 +664,8 @@ include "pathclass";
   def env_ok:
     all(.assigns[]; .name != null and .v.s != null
         and ((.name | test($T.env_whitelist_re))
-             or (.v.s as $vs | ($T.env_whitelist_pairs[.name] // []) | any(.[]; . == $vs))));
+             or (.v.s as $vs | ($T.env_whitelist_pairs[.name] // []) | any(.[]; . == $vs))
+             or ($lits and (.name | lit_name_ok) and (.v.s | lit_ok) and (.v.glob // false | not))));
 
   def unit_nonsafe:
     [ (if (.words | length) == 0 then "bare assignment" else empty end),
@@ -688,7 +715,7 @@ include "pathclass";
       else false end;
 
   def entry_matches($e):
-    (.name != null and (.name | inlist($e.cmd)))
+    ((.pname // .name) as $nm | $nm != null and ($nm | inlist($e.cmd)))
     and (if $e.sub then (.sub != null and (.sub | inlist($e.sub))) else true end);
 
   def entry_ok($e):
@@ -726,7 +753,8 @@ include "pathclass";
            | . + (if $rec and ($ps | length) == 0 then [{k: "a", p: $wd0}] else [] end)
        end)
       + [$u.redirs[] | select(rclass == "in") | .w | select(.psub | not) | .s | cand("r"; $cwd)]
-      + (if $u.name == "git" then [{k: "r", p: $wd0}] else [] end);
+      + (if $u.name == "git" then [{k: "r", p: $wd0}] else [] end)
+      + (if ($u.chdir // false) and $u.name != "git" then [{k: "r", p: $wd0}] else [] end);
 
   def unit_allow:
     . as $u
@@ -735,7 +763,9 @@ include "pathclass";
       else ([$A[] | . as $e | select($u | entry_matches($e)) | select($u | entry_ok($e))][0]) as $e
         | if $e != null then
             {ok: true, why: $e.id, cands: allow_cands($e; $u),
-             git: (if $u.name == "git" then ($u.wdraw // $cwd) else null end)}
+             git: (if $u.name == "git" then ($u.wdraw // $cwd) else null end),
+             chdir: (if ($u.chdir // false) then $u.wdraw else null end),
+             pscript: ($u.pscript // null)}
           else {ok: false, why: ("no allow rule matches " + ($u.name // "?") + (if $u.sub then " " + $u.sub else "" end))} end
       end;
 
@@ -1051,7 +1081,8 @@ include "pathclass";
      else [] end) as $dext
   # Tagged extras for gate.sh: p/s = local/remote program text to re-parse;
   # r/a = paths an ALLOW must resolve clean; g = git dir whose repo config must
-  # be clean; w = local write targets of a PASS (or of an ASK with d items) to
+  # be clean; c = env -C directory an ALLOW runs in (checked against the allowed
+  # roots like g); w = local write targets of a PASS (or of an ASK with d items) to
   # resolve for persistence; i = id of each danger hit of an ASK/DENY; d = a
   # state-checked delete (above).
   | ([$payloads[] | "p\t" + .] + [$rpayloads[] | "s\t" + .]
@@ -1064,6 +1095,8 @@ include "pathclass";
             ($allredirs[] | select(rclass == "in") | .w | select(.psub | not) | .s | select(. != null) | absforms($cwd)
              | (if fd_alias then "x" else "r" end) + "\t" + .)] | unique)
           + ([$verdicts[] | .git | select(. != null) | "g\t" + .] | unique)
+          + ([$verdicts[] | .chdir | select(. != null) | "c\t" + .] | unique)
+          + ([$verdicts[] | .pscript | select(. != null) | "t\t" + .] | unique)
         elif $verdict == "PASS" or ($dext | length) > 0 then
           [$lwrites[] | absforms($cwd)
            | select(canon as $c | $c != null and ($c | inlist($P.safe_write_targets) | not))
