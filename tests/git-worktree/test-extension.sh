@@ -13,7 +13,7 @@ FAIL=0
 
 assert_contains() {
   local label="$1" needle="$2" haystack="$3"
-  if echo "$haystack" | grep -qF "$needle" 2>/dev/null; then
+  if grep -qF "$needle" <<<"$haystack" 2>/dev/null; then
     printf "  \033[32m✓\033[0m %s\n" "$label"
     ((PASS++)) || true
   else
@@ -47,7 +47,7 @@ assert_ok() {
 
 assert_not_contains() {
   local label="$1" needle="$2" haystack="$3"
-  if ! echo "$haystack" | grep -qF "$needle" 2>/dev/null; then
+  if ! grep -qF "$needle" <<<"$haystack" 2>/dev/null; then
     printf "  \033[32m✓\033[0m %s\n" "$label"
     ((PASS++)) || true
   else
@@ -71,7 +71,7 @@ assert_contains "create tool says status is not required first" "Use status only
 assert_not_contains "create handler avoids linked-worktree lookup" "linkedWorktrees.find((worktree) => worktree.branch === branchName)" "$EXT_CONTENT"
 assert_contains "create handler returns script output directly" 'return runResult.stdout || `Created linked worktree for branch ${branchName}.`;' "$EXT_CONTENT"
 
-if echo "$EXT_CONTENT" | grep -q 'console\.log'; then
+if grep -q 'console\.log' <<<"$EXT_CONTENT"; then
   printf "  \033[31m✗\033[0m avoids console.log\n"
   ((FAIL++)) || true
 else

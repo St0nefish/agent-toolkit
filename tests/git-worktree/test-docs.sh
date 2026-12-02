@@ -19,7 +19,7 @@ FAIL=0
 
 assert_contains() {
   local label="$1" needle="$2" haystack="$3"
-  if echo "$haystack" | grep -qF "$needle" 2>/dev/null; then
+  if grep -qF "$needle" <<<"$haystack" 2>/dev/null; then
     printf "  \033[32m✓\033[0m %s\n" "$label"
     ((PASS++)) || true
   else
@@ -30,7 +30,7 @@ assert_contains() {
 
 assert_not_contains() {
   local label="$1" needle="$2" haystack="$3"
-  if ! echo "$haystack" | grep -qF "$needle" 2>/dev/null; then
+  if ! grep -qF "$needle" <<<"$haystack" 2>/dev/null; then
     printf "  \033[32m✓\033[0m %s\n" "$label"
     ((PASS++)) || true
   else

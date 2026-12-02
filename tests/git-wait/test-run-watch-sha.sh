@@ -362,8 +362,8 @@ fi
 label="defaults: idle-timeout disabled, 4h ceiling, alert/no-run flags documented"
 if ! skip_filter "$label"; then
   help=$(bash "$GIT_WAIT" --help 2>&1 || true)
-  if echo "$help" | grep -q -- "--idle-timeout 0" && echo "$help" | grep -q -- "--timeout 14400" &&
-    echo "$help" | grep -q -- "--alert-interval 300" && echo "$help" | grep -q -- "--no-run-timeout 600"; then
+  if grep -q -- "--idle-timeout 0" <<<"$help" && grep -q -- "--timeout 14400" <<<"$help" &&
+    grep -q -- "--alert-interval 300" <<<"$help" && grep -q -- "--no-run-timeout 600" <<<"$help"; then
     pass "$label"
   else
     fail "$label" "help text missing new defaults"
@@ -505,7 +505,7 @@ if ! skip_filter "$label"; then
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
     ! grep -q "settling" "$MOCK_DIR/stderr" &&
-    bash "$GIT_WAIT" --help 2>&1 | grep -q -- "--settle 30"; then
+    grep -q -- "--settle 30" <<<"$(bash "$GIT_WAIT" --help 2>&1)"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"

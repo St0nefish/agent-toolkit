@@ -262,8 +262,8 @@ while IFS= read -r f; do
   ' "$f" 2>/dev/null | while IFS= read -r cmd; do
     # Replace plugin root variable with actual path
     resolved=$(echo "$cmd" | sed "s|\${CLAUDE_PLUGIN_ROOT}|$plugin_root|g; s|\${COPILOT_PLUGIN_ROOT}|$plugin_root|g")
-    # Extract the script path (second token if starts with bash/sh, otherwise first)
-    script_path=$(echo "$resolved" | awk '{if ($1 == "bash" || $1 == "sh") print $2; else print $1}')
+    # Extract the script path (skip leading VAR=value pins; then bash/sh's operand, else the first token)
+    script_path=$(echo "$resolved" | awk '{i=1; while ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/) i++; if ($i == "bash" || $i == "sh") print $(i+1); else print $i}')
     if [[ -f "$script_path" ]]; then
       pass "$f → $script_path"
     else
