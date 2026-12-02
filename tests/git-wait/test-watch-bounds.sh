@@ -139,7 +139,7 @@ fi
 
 label="help documents the 900s --branch no-run default"
 if ! skip_filter "$label"; then
-  if grep -q -- "--no-run-timeout 600|900" <<<"$(bash "$GIT_WAIT" --help 2>&1)"; then
+  if bash "$GIT_WAIT" --help 2>&1 | grep -q -- "--no-run-timeout 600|900"; then
     pass "$label"
   else
     fail "$label" "help text missing 600|900"
