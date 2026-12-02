@@ -861,66 +861,6 @@ split_extras() {
   done
 }
 
-# ---------- allowed roots for git -C / env -C ----------
-# An allow whose command runs in another directory (git -C DIR, env -C DIR) is
-# kept only when DIR is under the hook's cwd, a worktree of the cwd's
-# repository, or a root listed one per line (# comments, leading ~ expanded) in
-# $XDG_CONFIG_HOME/permission-manager/allowed-roots (all hosts) or
-# allowed-roots.copilot (Copilot). It is enforced on Copilot always, and on
-# Claude only once an allowed-roots file exists, so Claude's default is unchanged.
-ROOTS=() ROOTS_ACTIVE=""
-load_roots() {
-  local base="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/permission-manager" f line real
-  local -a files=("$base/allowed-roots")
-  [[ "$HOST" == copilot ]] && files+=("$base/allowed-roots.copilot")
-  [[ "$HOST" == copilot ]] && ROOTS_ACTIVE=1
-  for f in "${files[@]}"; do
-    [[ -f "$f" ]] || continue
-    ROOTS_ACTIVE=1
-    # Like the rule layers: a redirected config dir inside the repository is ignored.
-    if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-      if [[ -z "$REPO_TOP" && -z "$REPO_TOP_DONE" ]]; then
-        REPO_TOP_DONE=1
-        REPO_TOP=$(GIT_CONFIG_GLOBAL=/dev/null "${TO[@]}" git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || REPO_TOP=""
-        [[ -n "$REPO_TOP" ]] && REPO_TOP=$(realpath -m -- "$REPO_TOP" 2>/dev/null || printf '%s' "$REPO_TOP")
-      fi
-      real=$(realpath -m -- "$f" 2>/dev/null) || real="$f"
-      [[ -n "$REPO_TOP" && ("$real" == "$REPO_TOP"/*) ]] && continue
-    fi
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      line="${line#"${line%%[![:space:]]*}"}"
-      line="${line%"${line##*[![:space:]]}"}"
-      [[ -z "$line" || "$line" == \#* ]] && continue
-      [[ "$line" == "~" || "$line" == "~/"* ]] && line="${HOME:-/nonexistent}${line#\~}"
-      [[ "$line" == /* ]] && ROOTS+=("$line")
-    done <"$f"
-  done
-}
-
-under() { [[ "$1" == "$2" || "$1" == "${2%/}"/* ]]; } # under DIR ROOT
-
-# roots_ok DIR... — every DIR resolves under the cwd, a configured root or a
-# worktree of the cwd's repository. Non-zero otherwise (the allow is dropped).
-roots_ok() {
-  local -a out=() rr=()
-  local d r i wts=0
-  mapfile -d '' -t out < <("${TO[@]}" realpath -m -z -- "$@" "$HOOK_CWD" ${ROOTS[@]+"${ROOTS[@]}"} 2>/dev/null)
-  [[ ${#out[@]} -eq $(($# + 1 + ${#ROOTS[@]})) ]] || return 1
-  rr=("${out[@]:$#}")
-  for ((i = 0; i < $#; i++)); do
-    d="${out[i]}"
-    [[ "$d" == /* ]] || return 1
-    for r in "${rr[@]}"; do under "$d" "$r" && continue 2; done
-    if ((!wts)); then
-      wts=1
-      WT_REAL=()
-      if repo_ok "$HOOK_CWD"; then load_wts "$HOOK_CWD" || WT_REAL=(); fi
-    fi
-    for r in ${WT_REAL[@]+"${WT_REAL[@]}"}; do under "$d" "$r" && continue 2; done
-    return 1
-  done
-}
-
 queue=() cands=() gits=() chdirs=() tscripts=() writes=()
 RES=()
 if ((${#CMD} > MAX_CMD_BYTES)); then
@@ -949,12 +889,6 @@ if [[ "${RES[0]}" == ALLOW ]]; then
   if ((${#gits[@]} > 0)); then
     ((${#gits[@]} == 1)) || exit 0
     git_clean "${gits[0]}" || exit 0
-  fi
-  if ((${#gits[@]} + ${#chdirs[@]} > 0)); then
-    load_roots
-    if [[ -n "$ROOTS_ACTIVE" ]]; then
-      roots_ok ${gits[@]+"${gits[@]}"} ${chdirs[@]+"${chdirs[@]}"} || exit 0
-    fi
   fi
   if ((${#tscripts[@]} > 0)); then
     # The engine resolved each script lexically inside the trusted project; a

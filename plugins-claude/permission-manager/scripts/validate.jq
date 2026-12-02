@@ -128,7 +128,7 @@ def entries_errs($kind; $taken; $rx; $specs):
 
 def file_errs($layer; $rules; $doc):
   ($rules.regex) as $rx0
-  | (["version", "danger", "regex"]
+  | (["version", "danger", "regex", "sensitive_paths"]
      + (if $layer == "project" then [] elif $layer == "tproject" then ["allow"] else ["allow", "tools", "override", "disable"] end)) as $allowed
   | if ($doc | type) != "object" then {fatal: ["top level must be an object"], warn: []}
     else
@@ -158,7 +158,16 @@ def file_errs($layer; $rules; $doc):
             else ["override: must be an object"] end)
          else [] end) as $oe
       | (if ($doc | has("disable")) and (($doc.disable | type) != "array" or any($doc.disable[]; type != "string")) then ["disable: must be an array of ids"] else [] end) as $ds
-      | {fatal: ($shape + $tables + $de + $ae + $oe + $ds),
+      | (if $doc | has("sensitive_paths") then
+           ($doc.sensitive_paths | if type != "object" then ["sensitive_paths: must be an object with add and disable arrays"]
+            else
+              ([keys[] | select(IN("add", "disable") | not) | "sensitive_paths.\(.) is not a known key"]
+               + [("add", "disable") as $k | select(has($k)) | .[$k]
+                  | if type != "array" or any(.[]; type != "string" or (test("^(~|/)/?[^\\s]+$") | not)) then "sensitive_paths.\($k): must be an array of ~/... or absolute paths" else empty end]
+               + (if ($layer == "project" or $layer == "tproject") and has("disable") then ["sensitive_paths.disable is not allowed in the \($layer) layer"] else [] end))
+            end)
+         else [] end) as $sp
+      | {fatal: ($shape + $tables + $de + $ae + $oe + $ds + $sp),
          warn: ([($doc.override // {}) | if type == "object" then keys[] else empty end, (($doc.disable // []) | if type == "array" then .[] else empty end)]
                 | map(select(type == "string" and (. as $id | ($ids | index($id)) == null)) | "unknown id \"\(.)\" in override/disable ignored"))}
     end;

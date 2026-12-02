@@ -733,26 +733,38 @@ cp_expect ALLOW "docker inspect --format '{{.State.Status}}' foo"
 cp_expect PASS 'docker inspect foo'
 cp_expect PASS 'docker rm foo'
 
-# env -C / git -C targets: cwd, worktrees of the cwd's repo, allowed-roots files
+# env -C / git -C: classified by the inner command for any target directory
 cp_expect ALLOW "env -C $TMP/cp ls"
 cp_expect ALLOW "env -C $CPWT git status"
 cp_expect ALLOW "env --chdir=$CPWT ls"
+cp_expect ALLOW 'env -C /etc ls'
+cp_expect ALLOW 'env -C ../work ls'
 cp_expect PASS "env -C $CPWT rm -rf x"
-cp_expect PASS 'env -C /etc ls'
+cp_expect PASS 'env -C /etc cat shadow'
+cp_expect PASS "env -C $HOME/.ssh ls"
 cp_expect PASS 'env -C "$D" ls'
-cp_expect PASS 'env -C ../work ls'
 cp_expect ALLOW "git -C $CPWT status"
 cp_expect ALLOW "git -C $TMP/cp status" "$CPWT"
+cp_expect ALLOW "git -C $TMP/work status"
+cp_expect ALLOW "git -C $TMP/work status" "$TMP/work" claude
 cp_expect PASS "git -C $CPWT commit -m x"
 cp_expect PASS 'git -C /etc status'
 cp_expect PASS 'git -C "$X" status'
-cp_expect PASS "git -C $TMP/work status"
-cp_expect ALLOW "git -C $TMP/work status" "$TMP/work" claude
-mkdir -p "$CPX/permission-manager"
-printf '# test root\n%s\n' "$TMP/work" >"$CPX/permission-manager/allowed-roots.copilot"
-cp_expect ALLOW "git -C $TMP/work status"
-cp_expect ALLOW "env -C $TMP/work ls"
-rm -f "$CPX/permission-manager/allowed-roots.copilot"
+
+# --- sensitive_paths: shipped defaults, user additions, user disables ---
+mkdir -p "$TMP/sens"
+cp_expect PASS "cat $HOME/.ssh/config"
+cp_expect PASS "env -C $HOME/.ssh ls"
+cp_expect PASS "cat $HOME/.mozilla/x"
+cp_expect ALLOW "cat $TMP/sens/a"
+jq -n --arg d "$TMP/sens" '{version: 1, sensitive_paths: {add: [$d], disable: ["~/.mozilla"]}}' >"$CPX/permission-manager/rules.d/sens.json"
+cp_expect PASS "cat $TMP/sens/a"
+cp_expect PASS "env -C $TMP/sens ls"
+cp_expect PASS "cat x >$TMP/sens/b"
+cp_expect ALLOW "cat $HOME/.mozilla/x"
+cp_expect PASS "cat $HOME/.ssh/config"
+rm -f "$CPX/permission-manager/rules.d/sens.json"
+cp_expect ALLOW "cat $TMP/sens/a"
 
 # Trusted project layer: path-qualified scripts at subcommand granularity.
 mk_repo "$TMP/cpp"

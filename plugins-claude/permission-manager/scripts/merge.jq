@@ -23,7 +23,9 @@ def apply($doc):
   | .danger += ($doc.danger // [])
   | .allow += ($doc.allow // [])
   | .regex += ($doc.regex // {})
-  | .tools.arg_specs += (($doc.tools // {}).arg_specs // {});
+  | .tools.arg_specs += (($doc.tools // {}).arg_specs // {})
+  | (($doc.sensitive_paths.disable // []) as $sd | ($doc.sensitive_paths.add // []) as $sa
+     | .paths.secret_prefixes = ((.paths.secret_prefixes - $sd) + ($sa - .paths.secret_prefixes)));
 
 . as $files
 | {danger: $danger[0], allow: $allow[0], regex: $regex[0], tools: $tools[0], paths: $paths[0]} as $base

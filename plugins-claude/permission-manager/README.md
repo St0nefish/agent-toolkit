@@ -303,6 +303,22 @@ A layer file:
   note, so an update that drops a shipped id does not take your file with it.
 - Added allow entries still pass every existing check: resolved words, secret
   paths, redirects, `resolve_check` and `git_clean`.
+- **Sensitive paths.** The only location-based guard: a command that names a
+  sensitive path (as an argument, a redirect target or the `git -C`/`env -C`
+  directory) is never auto-allowed, wherever it runs. The shipped list is
+  `secret_prefixes` in `rules/paths.json` (`~/.ssh`, `~/.gnupg`, `~/.aws`,
+  `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`,
+  `/etc/shadow`, browser profiles, keyrings, ...; the entry string is its id).
+  A system or user file extends or trims it:
+
+  ```json
+  { "version": 1,
+    "sensitive_paths": { "add": ["~/work/secrets", "/srv/vault"], "disable": ["~/.mozilla"] } }
+  ```
+
+  Entries are `~/...` or absolute paths and cover everything below them.
+  `disable` is user/system only; project layers may only `add`. Name-based
+  checks (`id_rsa`, `.env`, ...) are separate and stay on.
 - The state-checked demotion keys on the two shipped ids
   `git-branch-force-delete` and `git-worktree-remove-force`. `disable` either
   to never ask for that delete; to always ask, even when nothing would be lost,
@@ -651,19 +667,13 @@ the reason only.
 in another directory in a child process. The gate treats `env` as a prefix wrapper,
 classifies the inner command normally and resolves its paths against `<dir>`.
 `env -C` is GNU coreutils only; stock macOS `env` lacks it (use `git -C` or
-absolute paths there). On Copilot the `<dir>` of `env -C` and `git -C` must be:
-
-- under the hook's `cwd`, or
-- a worktree of the `cwd`'s repository (`git worktree list`, e.g.
-  `<repo>/.github/worktrees/<name>`), or
-- under a root listed in `~/.config/permission-manager/allowed-roots.copilot`
-  (Copilot) or `allowed-roots` (all hosts), one directory per line, `#` comments,
-  leading `~` expanded.
-
-Anything else (outside those roots, `..` escapes, variables, substitutions, globs)
-passes through to the normal permission flow. On Claude the roots check applies
-only if an `allowed-roots` file exists, so the default Claude behaviour is
-unchanged (any clean repo can be read with `git -C`).
+absolute paths there). `git -C <dir>` and `env -C <dir>` are classified by the
+inner command alone, for any target directory (other repos and worktrees
+included): read-only inner commands are allowed, mutating ones pass through to
+the normal permission flow. Unresolved variables or substitutions in `<dir>` and
+sensitive paths (`~/.ssh`, ...) pass through, and the target repository's own
+config is checked as described under *Repo-local git config*, so a read-only
+git command cannot run code from it.
 
 **Project layer and path-qualified scripts (Copilot).** A checkout can ship rules
 in `<repo>/.github/permission-manager/*.json`. They load as an ask/deny-only layer
