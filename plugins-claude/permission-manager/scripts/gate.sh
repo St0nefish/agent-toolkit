@@ -348,8 +348,10 @@ if [[ "$HOST" == copilot ]]; then
 fi
 ((${#layer_files[@]} > 0)) && resolve_layers
 
+LITS=false # literal variable resolution (lits.jq): Copilot, or PERMISSION_MANAGER_LITERALS=1
+[[ "$HOST" == copilot || "${PERMISSION_MANAGER_LITERALS:-}" == 1 ]] && LITS=true
 BASE_ARGS=(-L "$HERE" --arg cmd "$CMD" --arg cwd "$HOOK_CWD" --arg home "${HOME:-/nonexistent}"
-  --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
+  --argjson lits "$LITS" --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
   --slurpfile paths "$RULES/paths.json" --slurpfile danger "$RULES/danger.json")
 JQ_ARGS=("${BASE_ARGS[@]}" --slurpfile tools "$RULES/tools.json"
   --slurpfile allow "$RULES/allow.json" --slurpfile regex "$RULES/regex.json")
@@ -398,7 +400,7 @@ engine_failed() {
     oversize "analysis over ${TO[1]:-?} s"
   elif [[ "$msg" == *"Exceeds depth limit"* ]]; then
     oversize "syntax tree too deep for jq"
-  elif [[ "$msg" == *"shfmt operator probe failed"* || "$msg" == *"jq: parse error: "* ]]; then
+  elif [[ "$msg" == *"shfmt operator probe failed"* || "$msg" == *"parse error: "* ]]; then
     return 1
   else
     ask_reason "permission-manager: could not analyse command (engine exit $1) [engine-error]"
@@ -515,15 +517,71 @@ resolve_check() {
 
 # git_clean DIR — true only if DIR is inside a git repo whose repo-local config
 # (includes followed) sets none of the keys that make read-only git commands
-# run programs. One git call; global/system config are not consulted.
+# run programs, except the harmless values git_key_benign accepts. One git call
+# (two when extensions.worktreeConfig is on); global/system config are not read.
 GIT_EXEC_KEYS='^(core\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy|attributesfile|worktree|alternaterefscommand)|sequence\.editor|diff\..*\.(textconv|command)|diff\.external|filter\..*|merge\..*\.driver|credential\..*helper|alias\..*|include\..*|includeif\..*|pager\..*|gpg\..*program|uploadpack\.packobjectshook|remote\..*\.(uploadpack|receivepack|proxy)|protocol\.(ext\.)?allow|url\..*\.(insteadof|pushinsteadof)|submodule\..*|extensions\.worktreeconfig)$'
+
+# git_key_benign KEY VALUE — a matched config key that cannot run a program for
+# the read-only commands the gate allows. Sets WTCFG=1 for a true
+# extensions.worktreeConfig. Anything not listed here is rejected.
+#  - extensions.worktreeConfig: only makes git read config.worktree, which the
+#    --local read does not see, so git_clean reads that scope too.
+#  - core.hooksPath: hooks run for commit, checkout, merge and the like, never
+#    for the read-only commands allowed here; accepted only as a plain relative
+#    path (no .., ~ or variable), i.e. repo code already checked out. Hook-firing
+#    commands a user rule allows (fetch runs reference-transaction) are the rule
+#    author's call.
+#  - pager.<cmd>: a boolean or a known pager without arguments that can run
+#    code (core.pager stays rejected: it applies to every command).
+#  - alias.<name>: git ignores an alias that shadows a built-in, and the engine
+#    only allows built-in subcommands, so a plain alias is never run; a "!"
+#    shell alias, or one starting with an option (-c core.pager=...), is not
+#    accepted.
+git_key_benign() {
+  local k="${1,,}" v="$2"
+  case "$k" in
+    extensions.worktreeconfig)
+      case "${v,,}" in true | yes | on | 1) WTCFG=1 ;; false | no | off | 0 | "") ;; *) return 1 ;; esac
+      ;;
+    core.hookspath)
+      [[ "$v" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ && "/$v/" != */../* ]] || return 1
+      ;;
+    pager.*)
+      [[ "$v" =~ ^(true|false|yes|no|on|off|0|1|cat|more|less( -[FRSXKqi]+)*|delta)$ || -z "$v" ]] || return 1
+      ;;
+    alias.*)
+      [[ "$v" =~ ^[A-Za-z0-9] ]] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
 git_clean() {
-  local rc=0
+  local scope rc rec k v
+  local -a recs
+  WTCFG=0
   command -v git >/dev/null 2>&1 || return 1
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    "${TO[@]}" git -C "$1" config --local --includes --get-regexp "$GIT_EXEC_KEYS" \
-    </dev/null >/dev/null 2>&1 || rc=$?
-  [[ $rc -eq 1 ]] # 1 = no such key; 0 = a key matched; 128 = not a repo / error
+  for scope in --local --worktree; do
+    [[ "$scope" == --worktree && "$WTCFG" != 1 ]] && break
+    recs=()
+    mapfile -d '' -t recs < <(
+      GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        "${TO[@]}" git -C "$1" config "$scope" --includes --null --get-regexp "$GIT_EXEC_KEYS" \
+        </dev/null 2>/dev/null
+      printf 'rc=%s\0' "$?"
+    )
+    rec="${recs[-1]:-}"
+    [[ "$rec" == rc=* ]] || return 1
+    rc="${rec#rc=}"
+    unset 'recs[-1]'
+    # 1 = no such key; 0 = keys matched; 128 = not a repository / error
+    [[ "$rc" == 1 || "$rc" == 0 ]] || return 1
+    for rec in ${recs[@]+"${recs[@]}"}; do
+      k="${rec%%$'\n'*}" v=""
+      [[ "$rec" == *$'\n'* ]] && v="${rec#*$'\n'}"
+      git_key_benign "$k" "$v" || return 1
+    done
+  done
+  return 0
 }
 
 # ---------- state-checked deletes ----------
@@ -562,14 +620,27 @@ repo_ok() { # repo_ok DIR — git_clean (bounded by PTO) and no grafts file, cac
 # (bare/locked/prunable/detached words seen). Non-zero on any failure.
 load_wts() {
   local -a f=()
-  local x i=-1
+  local x i=-1 fb=0
   WT_PATH=() WT_REAL=() WT_BRANCH=() WT_HEAD=() WT_FLAG=()
+  # git before 2.36 has no worktree list -z (usage error, exit 129): read the
+  # newline form instead, one field per line, and accept only known keywords so
+  # a path holding a newline cannot forge a field.
   mapfile -d '' -t f < <(
-    pgit "$1" worktree list --porcelain -z
-    printf 'rc=%s\0' "$?"
+    pgit "$1" worktree list --porcelain -z 2>/dev/null
+    rc=$?
+    if ((rc == 129)); then
+      printf '@fallback\0'
+      pgit "$1" worktree list --porcelain | tr '\n' '\0'
+      rc=${PIPESTATUS[0]}
+    fi
+    printf 'rc=%s\0' "$rc"
   )
   [[ "${f[-1]:-}" == rc=0 ]] || return 1
   unset 'f[-1]'
+  if [[ "${f[0]:-}" == @fallback ]]; then
+    fb=1
+    f=("${f[@]:1}")
+  fi
   for x in "${f[@]}"; do
     case "$x" in
       "worktree "*)
@@ -582,7 +653,8 @@ load_wts() {
         case "$x" in
           "HEAD "*) WT_HEAD[i]="${x#HEAD }" ;;
           "branch "*) WT_BRANCH[i]="${x#branch }" ;;
-          *) WT_FLAG[i]+="${x%% *} " ;;
+          bare | detached | locked* | prunable*) WT_FLAG[i]+="${x%% *} " ;;
+          *) ((fb)) && return 1 || WT_FLAG[i]+="${x%% *} " ;;
         esac
         ;;
     esac
@@ -830,7 +902,7 @@ under() { [[ "$1" == "$2" || "$1" == "${2%/}"/* ]]; } # under DIR ROOT
 # roots_ok DIR... — every DIR resolves under the cwd, a configured root or a
 # worktree of the cwd's repository. Non-zero otherwise (the allow is dropped).
 roots_ok() {
-  local -a out=() rr=() wl=() wp=()
+  local -a out=() rr=()
   local d r i wts=0
   mapfile -d '' -t out < <("${TO[@]}" realpath -m -z -- "$@" "$HOOK_CWD" ${ROOTS[@]+"${ROOTS[@]}"} 2>/dev/null)
   [[ ${#out[@]} -eq $(($# + 1 + ${#ROOTS[@]})) ]] || return 1
@@ -842,15 +914,7 @@ roots_ok() {
     if ((!wts)); then
       wts=1
       WT_REAL=()
-      if repo_ok "$HOOK_CWD" && ! load_wts "$HOOK_CWD"; then
-        # git before 2.36 has no worktree list -z: read the newline form.
-        mapfile -t wl < <(pgit "$HOOK_CWD" worktree list --porcelain)
-        wl=("${wl[@]/#worktree /@@}")
-        wp=()
-        for r in ${wl[@]+"${wl[@]}"}; do [[ "$r" == "@@/"* ]] && wp+=("${r#@@}"); done
-        WT_REAL=()
-        ((${#wp[@]} > 0)) && mapfile -d '' -t WT_REAL < <("${TO[@]}" realpath -m -z -- "${wp[@]}" 2>/dev/null)
-      fi
+      if repo_ok "$HOOK_CWD"; then load_wts "$HOOK_CWD" || WT_REAL=(); fi
     fi
     for r in ${WT_REAL[@]+"${WT_REAL[@]}"}; do under "$d" "$r" && continue 2; done
     return 1

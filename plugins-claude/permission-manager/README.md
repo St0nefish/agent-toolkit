@@ -144,8 +144,20 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   `extensions.worktreeConfig` (whose `config.worktree` the `--local` read
   would not see). A match, a directory that is not a repository, a
   non-literal `-C`, or git units in more than one directory passes through.
-  Other `protocol.*.allow` keys are ignored. A repository that sets
-  `core.hooksPath` therefore never gets git allows.
+  Other `protocol.*.allow` keys are ignored. Four keys are accepted when
+  their value cannot run a program for the read-only commands allowed here:
+  `extensions.worktreeConfig=true` (then `config.worktree` is read with
+  `--worktree` and held to the same rules); `core.hooksPath` as a plain
+  relative path inside the repository (hooks fire on commit, checkout and
+  the like, never on read-only commands; `..`, `~`, absolute paths and
+  variables are rejected); `pager.<cmd>` set to a boolean, `cat`, `more`,
+  `less` with display flags, or `delta` (`core.pager` stays rejected); and
+  `alias.<name>` whose value does not start with `!` or `-` (git never lets
+  an alias shadow a built-in, and the engine only allows built-in
+  subcommands, so a plain alias is never run). `core.fsmonitor`,
+  `core.sshCommand`, `credential.helper`, `include.path`,
+  `url.*.insteadOf`, diff/merge/filter drivers and `textconv` always pass
+  through.
 - **State-checked branch and worktree deletes.** An ask whose every danger id
   is `git-branch-force-delete` or `git-worktree-remove-force` is demoted to a
   passthrough (never an allow) when the repository shows that nothing would be
@@ -606,14 +618,34 @@ Copilot-specific rules cannot change the Claude setup. It is skipped when
 | `user.git-fetch` | allow `git fetch [remote] [ref]` (no `src:dst` or `+` refspecs, no `--upload-pack`) |
 | `user.git-add` | allow `git add` (secret paths and `-f` still pass through) |
 | `user.mkdir`, `user.touch` | allow plain `mkdir -p`/`touch`; passes through for `~`, `..`, dotfile/persistence names and system directories |
-| `user.docker-inspect` | allow `docker inspect` (`ps`, `logs`, `images` and `compose ps` are already shipped) |
+| `user.docker-inspect` | allow `docker inspect` only with `-f`/`--format` and a plain field template (`{{.State.Status}}`); a template naming `Env` or `Config`, `{{json .}}`, and `inspect` without a format (which dumps the container environment) pass through |
+| `user.gh-read` | allow `gh run`/`pr`/`issue` `view`/`list` (no `--web`; `run watch`, `download`, `rerun` and every mutating subcommand pass through) |
+| `user.awk-print` | allow `awk [-F sep] '{print $1, $NF}'` (optionally with a `/re/` guard); any program with `system(`, pipes, `>` or `getline` passes through |
+
+Shipped additions for every host: `git grep`, `git ls-tree` and `git show-ref`
+join the read-only git commands (`-O`/`--open-files-in-pager` still passes
+through), and `git restore --staged` (index only, no `--worktree`/`--source`/`-p`)
+is allowed.
+
+**Literal variables and loops (Copilot only; `PERMISSION_MANAGER_LITERALS=1`
+opts Claude in).** `X=README.md; cat $X` is classified and path-checked as
+`cat README.md`; `FOO=bar cmd` classifies `cmd`; and
+`for f in a b; do cat $f; done` classifies the body once per item (at most 20).
+Only plain words of `[A-Za-z0-9_./:@%+,=-]` count: no quotes hiding a space,
+glob, tilde, substitution or escape. A variable is forgotten as soon as a later
+statement mentions its name in any other way (`read X`, `(X=2; ...)`, `${X:=y}`).
+`PATH`, `IFS`, `LD_*`, `BASH_*`, `GIT_*`, `*PAGER`, `*EDITOR`, `HOME`, `*_OPTS`,
+`*PROXY` and similar names are never resolved or accepted as prefixes.
+Everything else stays a passthrough.
 
 **Why `cd` is denied.** The aim is to keep the agent's shell anchored in the
 project directory, not to ban directories: a `cd` moves the parent shell for
 every later command. The deny reason is the rule's own `reason` field (edit it in
-your copy) and tells the agent: *do not cd; use `env -C <abs dir> <cmd>`,
-`git -C <dir>`, or absolute paths*. Whether Copilot also surfaces
-`additionalContext` on a deny is undocumented, so the gate returns the reason only.
+your copy) and tells the agent: *do not cd; run that single command in another
+directory with `env -C <abs dir> <cmd>`, or use `git -C <abs dir>`, or absolute
+paths*. In a chain each command needs its own `env -C`/`git -C`. Whether Copilot
+also surfaces `additionalContext` on a deny is undocumented, so the gate returns
+the reason only.
 
 **`env -C` and `git -C`.** `env -C <dir> <cmd>` (and `--chdir=<dir>`) runs a command
 in another directory in a child process. The gate treats `env` as a prefix wrapper,

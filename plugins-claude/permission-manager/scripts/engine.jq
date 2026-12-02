@@ -20,6 +20,7 @@
 # paths(), so no node type can hide a command). Precedence: any danger hit =>
 # ASK/DENY; else any non-safe unit or structure => PASS; else ALLOW.
 include "pathclass";
+include "lits";
 
 ($tools[0]) as $T
 | ($allow[0]) as $A
@@ -46,7 +47,7 @@ include "pathclass";
    then ([range(0; 12) as $i | {key: $rops[$i], value: $rnames[$i]}]
          + [range(0; 4) as $i | {key: $bops[$i], value: (["|", "|&", "&&", "||"][$i])}]) | from_entries
    else error("shfmt operator probe failed") end) as $OPS
-| (.Stmts = $st[5:]) as $ast
+| (.Stmts = $st[5:]) | (if $lits then lits_rewrite else . end) as $ast
 | $ast
 | 200 as $MAX_UNITS
 
@@ -663,7 +664,8 @@ include "pathclass";
   def env_ok:
     all(.assigns[]; .name != null and .v.s != null
         and ((.name | test($T.env_whitelist_re))
-             or (.v.s as $vs | ($T.env_whitelist_pairs[.name] // []) | any(.[]; . == $vs))));
+             or (.v.s as $vs | ($T.env_whitelist_pairs[.name] // []) | any(.[]; . == $vs))
+             or ($lits and (.name | lit_name_ok) and (.v.s | lit_ok) and (.v.glob // false | not))));
 
   def unit_nonsafe:
     [ (if (.words | length) == 0 then "bare assignment" else empty end),

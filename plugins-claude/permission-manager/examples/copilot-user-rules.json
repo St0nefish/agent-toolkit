@@ -5,7 +5,7 @@
       "id": "user.no-cd",
       "cmd": ["cd", "pushd", "popd"],
       "verdict": "deny",
-      "reason": "do not cd; use env -C <abs dir> <cmd>, git -C <dir>, or absolute paths"
+      "reason": "do not cd; run that single command in another directory with `env -C <abs dir> <cmd>`, or use `git -C <abs dir>`, or absolute paths"
     }
   ],
   "allow": [
@@ -65,13 +65,38 @@
       ]
     },
     {
+      "id": "user.awk-print",
+      "cmd": ["awk"],
+      "args": {"arg_flags": {"-F": 1}},
+      "when": [
+        {"pos": 1, "re": "^(/[^/\\\\]*/\\s*)?\\{\\s*print(\\s+\\$(NF|[0-9]+)(\\s*,\\s*\\$(NF|[0-9]+))*)?\\s*\\}$"},
+        {"only": ["-F"]},
+        {"min_pos": 1}
+      ]
+    },
+    {
+      "id": "user.gh-read",
+      "cmd": ["gh"],
+      "args": {"arg_flags": {"-R": 1, "--repo": 1, "--json": 1, "-q": 1, "--jq": 1, "-t": 1, "--template": 1, "-L": 1, "--limit": 1, "-s": 1, "--state": 1, "-a": 1, "--author": 1, "-l": 1, "--label": 1, "-b": 1, "--base": 1, "-H": 1, "--head": 1, "-B": 1, "--branch": 1, "-w": 1, "--workflow": 1, "-e": 1, "--event": 1, "-u": 1, "--user": 1, "-c": 1, "--commit": 1, "--job": 1, "-S": 1, "--search": 1, "-A": 1, "--assignee": 1, "-m": 1, "--milestone": 1}},
+      "paths": "none",
+      "when": [
+        {"pos": 1, "in": ["run", "pr", "issue"]},
+        {"pos": 2, "in": ["view", "list"]},
+        {"lead_only": {"before": 1, "flags": []}},
+        {"max_pos": 3},
+        {"no": ["--web"]}
+      ]
+    },
+    {
       "id": "user.docker-inspect",
       "cmd": ["docker"],
       "args": {"arg_flags": {"--context": 1, "-c": 1, "-H": 1, "--host": 1, "--config": 1, "-l": 1, "--log-level": 1, "-f": 1, "--format": 1, "--type": 1}},
       "when": [
         {"pos": 1, "in": ["inspect"]},
         {"lead_only": {"before": 1, "flags": ["--context", "-c", "-l", "--log-level", "-D", "--debug"]}},
-        {"only": ["-f", "--format", "--type", "-s", "--size"]}
+        {"only": ["-f", "--format", "--type", "-s", "--size"]},
+        {"has": ["-f", "--format"]},
+        {"flag_value_re": {"flags": ["-f", "--format"], "re": "^(?!.*(?i:env|config))([^{}]|\\{\\{\\s*\\.[A-Za-z0-9_.]+\\s*\\}\\})*$"}}
       ]
     }
   ]

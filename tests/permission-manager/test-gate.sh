@@ -52,6 +52,10 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/home" "$TMP/cfg" "$TMP/work" "$TMP/tmp"
 export HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/cfg" TMPDIR="$TMP/tmp"
 unset PERMISSION_AUDIT_LOG PM_GATE_DEBUG PERMISSION_MANAGER_RULES_PATH PERMISSION_MANAGER_PROJECT_RULES COPILOT_ALLOW_ALL COPILOT_CLI COPILOT_HOME
+# An ambient GIT_* variable (a harness exporting GIT_CONFIG_COUNT, say) makes the
+# gate refuse its git probes, as it should, and would fail the state-delete cases.
+for _v in "${!GIT_@}"; do unset "$_v"; done
+unset _v
 export PERMISSION_MANAGER_HOST=claude
 # Rule layers and their cache live under these; nothing outside $TMP is read.
 export XDG_CONFIG_HOME="$TMP/xdg-config" XDG_CACHE_HOME="$TMP/xdg-cache"
@@ -73,7 +77,9 @@ mk_repo "$TMP/evil-textconv" && git config --file "$TMP/evil-textconv/.git/confi
 mk_repo "$TMP/evil-alias" && git config --file "$TMP/evil-alias/.git/config" alias.st "!touch $CANARY"
 mk_repo "$TMP/evil-include" && printf '[core]\n\tpager = touch %s\n' "$CANARY" >"$TMP/evil-inc.cfg" &&
   git config --file "$TMP/evil-include/.git/config" include.path "$TMP/evil-inc.cfg"
-mk_repo "$TMP/evil-wtconfig" && git config --file "$TMP/evil-wtconfig/.git/config" extensions.worktreeConfig true
+mk_repo "$TMP/evil-wtconfig" && git config --file "$TMP/evil-wtconfig/.git/config" extensions.worktreeConfig true &&
+  git config --file "$TMP/evil-wtconfig/.git/config.worktree" core.fsmonitor "touch $CANARY"
+mk_repo "$TMP/ok-wtconfig" && git config --file "$TMP/ok-wtconfig/.git/config" extensions.worktreeConfig true
 mk_repo "$TMP/evil-filter" && git config --file "$TMP/evil-filter/.git/config" filter.x.clean "touch $CANARY"
 mk_repo "$TMP/evil-cred" && git config --file "$TMP/evil-cred/.git/config" credential.helper "!touch $CANARY"
 mk_repo "$TMP/ok-config" && git config --file "$TMP/ok-config/.git/config" user.name tester &&
@@ -723,7 +729,8 @@ cp_expect ALLOW 'mkdir -p a/b'
 cp_expect PASS 'mkdir -p ~/.config/x'
 cp_expect ALLOW 'touch a b'
 cp_expect PASS 'touch ~/.bashrc'
-cp_expect ALLOW 'docker inspect foo'
+cp_expect ALLOW "docker inspect --format '{{.State.Status}}' foo"
+cp_expect PASS 'docker inspect foo'
 cp_expect PASS 'docker rm foo'
 
 # env -C / git -C targets: cwd, worktrees of the cwd's repo, allowed-roots files
@@ -777,6 +784,57 @@ cp_expect PASS './local-development stop' "$CPP"
 cp_expect PASS './gradlew test' "$TMP/cp"
 rm -f "$CPX/permission-manager/trusted-projects"
 cp_expect PASS './gradlew test' "$CPP"
+
+# --- repo-local git config: benign keys allowed, executable ones rejected ---
+mk_repo "$TMP/gc"
+gc_try() { # gc_try EXPECTED LABEL KEY VALUE — set KEY in a fresh copy, run git status, unset
+  git -C "$TMP/gc" config "$3" "$4"
+  cp_expect "$1" "git -C $TMP/gc status" "$TMP/gc"
+  git -C "$TMP/gc" config --unset "$3"
+}
+cp_expect ALLOW "git -C $TMP/gc status" "$TMP/gc"
+gc_try ALLOW worktreeConfig extensions.worktreeConfig true
+gc_try ALLOW alias alias.st status
+gc_try ALLOW pager pager.log less
+gc_try ALLOW hooksPath-relative core.hooksPath .githooks
+for kv in 'core.hooksPath ../x' 'core.hooksPath /abs/hooks' 'alias.x !id' 'alias.x -ccore.pager=id' \
+  'pager.log id' 'core.pager id' 'core.fsmonitor id' 'core.sshCommand id' 'credential.helper id' \
+  'include.path /x' 'url.x.insteadOf y' 'diff.x.textconv id' 'diff.x.command id' 'merge.x.driver id' \
+  'filter.x.smudge id'; do
+  gc_try PASS reject "${kv%% *}" "${kv#* }"
+done
+
+# --- shipped git additions and starter rules (gh read, awk, docker inspect, cd) ---
+for c in 'git grep foo' 'git ls-tree HEAD' 'git show-ref' 'git restore --staged a' \
+  'gh run view 1' 'gh run list --limit 5 --json status' 'gh pr list -s open' 'gh issue view 1 --repo a/b' \
+  'gh api repos/x/y -q .name --silent' "awk -F: '{print \$1, \$NF}' a.txt" \
+  "docker inspect --format '{{.State.Status}}' foo"; do
+  cp_expect ALLOW "$c"
+done
+for c in 'git grep -O foo' 'git restore -S -W a' 'git restore a' 'gh run watch 1' 'gh pr view 1 --web' \
+  'gh pr merge 1' 'gh api -X POST repos/x/y' "awk 'BEGIN{system(\"id\")}' a.txt" \
+  "awk '{print \$1 > \"out\"}' a.txt" "awk '{print | \"sh\"}' a.txt" 'docker inspect foo' \
+  "docker inspect -f '{{.Config.Env}}' foo" "docker inspect -f '{{json .}}' foo"; do
+  cp_expect PASS "$c"
+done
+cp_expect DENY 'cd /tmp'
+cp_expect DENY '(cd /tmp && ls)'
+cp_gate "$(cp_native 'cd /tmp')"
+check "cd deny reason names env -C, git -C and absolute paths" \
+  "$([[ "$OUT" == *'do not cd; run that single command in another directory with `env -C <abs dir> <cmd>`, or use `git -C <abs dir>`, or absolute paths'* ]] && echo 0 || echo 1)" "$OUT"
+
+# --- literal variables, env prefixes and for loops (Copilot only) ---
+for c in 'X=README.md; cat $X' 'FOO=bar ls' 'for f in a.txt b.txt; do cat $f; done' 'for f in a b; do cat /etc/$f; done'; do
+  cp_expect ALLOW "$c"
+done
+for c in 'X=/etc/shadow; cat $X' 'X=a; X=/etc/shadow; cat "$X"' 'X=1; (X=/etc/shadow; cat $X)' \
+  'X=a; cat $X b; read X; cat $X' 'LD_PRELOAD=x ls' 'PATH=/tmp ls' 'GIT_SSH_COMMAND=id ls' 'BASH_ENV=x ls' \
+  'for f in /etc/shadow b; do cat $f; done' 'for f in a b; do rm $f; done' 'for f in a $(id); do cat $f; done' \
+  'for f in a*; do cat $f; done' 'f=x; for f in a b; do cat $f; done; cat $f' 'X="a b"; cat $X'; do
+  cp_expect PASS "$c"
+done
+cp_expect PASS 'X=README.md; cat $X' "$TMP/cp" claude
+cp_expect PASS 'FOO=bar ls' "$TMP/cp" claude
 
 # --- hooks.json ---
 echo "permission-manager gate: hooks.json"

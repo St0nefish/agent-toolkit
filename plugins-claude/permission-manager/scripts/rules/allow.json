@@ -557,6 +557,9 @@
       "blame",
       "shortlog",
       "ls-files",
+      "ls-tree",
+      "show-ref",
+      "grep",
       "version"
     ],
     "when": [
@@ -567,6 +570,35 @@
           "-O",
           "--open-files-in-pager",
           "--exec"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "git-restore-staged",
+    "cmd": [
+      "git"
+    ],
+    "sub": [
+      "restore"
+    ],
+    "when": [
+      {
+        "has": [
+          "--staged",
+          "-S"
+        ]
+      },
+      {
+        "no": [
+          "--worktree",
+          "-W",
+          "--patch",
+          "-p",
+          "--source",
+          "-s",
+          "--overlay",
+          "--pathspec-from-file"
         ]
       }
     ]

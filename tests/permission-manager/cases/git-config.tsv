@@ -13,6 +13,7 @@ PASS	git -C @TMP@/evil-textconv log -p
 PASS	git -C @TMP@/evil-alias status
 PASS	git -C @TMP@/evil-include status
 PASS	git -C @TMP@/evil-wtconfig status
+ALLOW	git -C @TMP@/ok-wtconfig status
 PASS	git -C @TMP@/evil-filter diff
 PASS	git -C @TMP@/evil-cred ls-remote origin
 PASS	git -C @TMP@/norepo status
