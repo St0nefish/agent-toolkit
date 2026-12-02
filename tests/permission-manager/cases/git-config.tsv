@@ -14,6 +14,12 @@ PASS	git -C @TMP@/evil-alias status
 PASS	git -C @TMP@/evil-include status
 PASS	git -C @TMP@/evil-wtconfig status
 ALLOW	git -C @TMP@/ok-wtconfig status
+PASS	git -C @TMP@/wt-bare status
+PASS	git -C @TMP@/wt-true status
+PASS	git -C @TMP@/wt-yes status
+PASS	git -C @TMP@/wt-on status
+PASS	git -C @TMP@/wt-1 status
+ALLOW	git -C @TMP@/wt-false status
 PASS	git -C @TMP@/evil-filter diff
 PASS	git -C @TMP@/evil-cred ls-remote origin
 PASS	git -C @TMP@/norepo status

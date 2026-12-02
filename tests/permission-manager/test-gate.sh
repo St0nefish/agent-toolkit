@@ -80,6 +80,17 @@ mk_repo "$TMP/evil-include" && printf '[core]\n\tpager = touch %s\n' "$CANARY" >
 mk_repo "$TMP/evil-wtconfig" && git config --file "$TMP/evil-wtconfig/.git/config" extensions.worktreeConfig true &&
   git config --file "$TMP/evil-wtconfig/.git/config.worktree" core.fsmonitor "touch $CANARY"
 mk_repo "$TMP/ok-wtconfig" && git config --file "$TMP/ok-wtconfig/.git/config" extensions.worktreeConfig true
+# extensions.worktreeConfig spelled every way git accepts: a bare key is true.
+# Each repo has an exec-capable key in config.worktree; only "false" leaves it unread.
+for wv in bare true yes on 1 false; do
+  mk_repo "$TMP/wt-$wv"
+  if [[ "$wv" == bare ]]; then
+    printf '[core]\n\trepositoryformatversion = 1\n[extensions]\n\tworktreeConfig\n' >"$TMP/wt-$wv/.git/config"
+  else
+    printf '[core]\n\trepositoryformatversion = 1\n[extensions]\n\tworktreeConfig = %s\n' "$wv" >"$TMP/wt-$wv/.git/config"
+  fi
+  printf '[core]\n\tfsmonitor = touch %s\n\tsshCommand = touch %s\n\tpager = touch %s\n' "$CANARY" "$CANARY" "$CANARY" >"$TMP/wt-$wv/.git/config.worktree"
+done
 mk_repo "$TMP/evil-filter" && git config --file "$TMP/evil-filter/.git/config" filter.x.clean "touch $CANARY"
 mk_repo "$TMP/evil-cred" && git config --file "$TMP/evil-cred/.git/config" credential.helper "!touch $CANARY"
 mk_repo "$TMP/ok-config" && git config --file "$TMP/ok-config/.git/config" user.name tester &&
@@ -852,7 +863,7 @@ cp_expect PASS 'FOO=bar ls' "$TMP/cp" claude
 echo "permission-manager gate: hooks.json"
 CPHJ="$SCRIPT_DIR/../../plugins-copilot/permission-manager/hooks/hooks.json"
 check "copilot hooks.json: preToolUse bash -> gate.sh with timeoutSec" \
-  "$(jq -e '.version == 1 and (.hooks.preToolUse | length == 1) and (.hooks.preToolUse[0] | .type == "command" and .bash == "PERMISSION_MANAGER_HOST=copilot bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh" and .env.PERMISSION_MANAGER_HOST == "copilot" and .matcher == "bash" and (.timeoutSec | type == "number"))' "$CPHJ" >/dev/null && echo 0 || echo 1)"
+  "$(jq -e '.version == 1 and (.hooks.preToolUse | length == 1) and (.hooks.preToolUse[0] | .type == "command" and (.bash | startswith("PERMISSION_MANAGER_HOST=copilot bash ${COPILOT_PLUGIN_ROOT}/scripts/gate.sh ||") and contains("exit 2")) and .env.PERMISSION_MANAGER_HOST == "copilot" and .matcher == "bash" and (.timeoutSec | type == "number"))' "$CPHJ" >/dev/null && echo 0 || echo 1)"
 check "copilot plugin.json version matches the Claude plugin" \
   "$([[ "$(jq -r .version "$SCRIPT_DIR/../../plugins-copilot/permission-manager/.claude-plugin/plugin.json")" == "$(jq -r .version "$PLUGIN/.claude-plugin/plugin.json")" ]] && echo 0 || echo 1)"
 HJ="$PLUGIN/hooks/hooks.json"

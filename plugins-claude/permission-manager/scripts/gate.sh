@@ -541,7 +541,7 @@ git_key_benign() {
   local k="${1,,}" v="$2"
   case "$k" in
     extensions.worktreeconfig)
-      case "${v,,}" in true | yes | on | 1) WTCFG=1 ;; false | no | off | 0 | "") ;; *) return 1 ;; esac
+      case "${v,,}" in false | no | off | 0) ;; true | yes | on | 1 | "") WTCFG=1 ;; *) return 1 ;; esac
       ;;
     core.hookspath)
       [[ "$v" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ && "/$v/" != */../* ]] || return 1
@@ -577,7 +577,9 @@ git_clean() {
     [[ "$rc" == 1 || "$rc" == 0 ]] || return 1
     for rec in ${recs[@]+"${recs[@]}"}; do
       k="${rec%%$'\n'*}" v=""
-      [[ "$rec" == *$'\n'* ]] && v="${rec#*$'\n'}"
+      # No newline = bare key = boolean true in git; read the worktree scope
+      # for it (and for an empty value) rather than assume false.
+      if [[ "$rec" == *$'\n'* ]]; then v="${rec#*$'\n'}"; else v="true"; fi
       git_key_benign "$k" "$v" || return 1
     done
   done
