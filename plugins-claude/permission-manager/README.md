@@ -6,7 +6,7 @@ classifier) and stays silent for everything else.
 
 | Outcome | When | Hook output |
 |---|---|---|
-| allow | every executed command is provably read-only | `permissionDecision: "allow"` |
+| allow | every executed command is provably read-only, or a forced `git worktree remove` | `permissionDecision: "allow"` |
 | ask | any command matches a danger rule, the command is too large to analyse (`oversize`), shfmt cannot parse it (`parse-error`), the jq engine failed (`engine-error`), or a passthrough's write targets could not be checked (`write-check`) | `permissionDecision: "ask"` with the reason |
 | passthrough | anything else, including a missing or unsupported dependency | nothing on stdout, exit 0 |
 
