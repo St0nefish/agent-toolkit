@@ -176,12 +176,12 @@ question is unanswered.
    (header `Triage`; options **Run triage** (recommended) and **Skip**; put
    the pending counts in the question text).
    - **Run triage** → follow the `/inbox:triage` procedure inline. That skill is
-     user-invocable only, so do not call it via `Skill`: read `skills/triage/SKILL.md`
-     from the inbox plugin root (the directory two levels above the tracker script
-     in the command prefix, for example `<prefix dir>/../skills/triage/SKILL.md`)
-     and carry out its steps (questions first, then decisions, one
-     the `question` tool each, recording every answer or resolution with
-     `<prefix> answer Q<n>` / `<prefix> resolve D<n>`). If a decision is changed or
+     user-invocable only, so do not call it via `Skill`: read the files `ask-rules.md`,
+     `questions.md` and `decisions.md` in the `reference` directory of the inbox
+     plugin root (the directory one level above the tracker script's `scripts/`
+     directory in the command prefix) and carry out their steps (questions first, then decisions, recording every answer or
+     resolution with `<prefix> answer Q<n>` / `<prefix> resolve D<n>`). Followups
+     are handled by step 3, not here. If a decision is changed or
      rejected, make the adjustment to the work first. If that file cannot be read,
      fall back to reviewing the decisions in chat (present each with its D-number,
      what was chosen, alternatives and why; accept or adjust, then resolve) and
