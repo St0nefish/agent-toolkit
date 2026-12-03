@@ -92,6 +92,36 @@ await t("answerFeedback names the item and the note", () => {
 	assert.match(text, /use postgres/)
 })
 
+const passSnap = {
+	counts: { questions: 1, decisions: 1, followups: 0, blocking: 0 },
+	items: {
+		questions: [{ id: 1, title: "Q one?" }],
+		decisions: [{ id: 1, title: "D one?", chosen: "X" }],
+		followups: [],
+	},
+}
+
+await t("buildPassPrompt scopes to the requested kinds and skips empty ones", () => {
+	const q = core.buildPassPrompt(["question"], passSnap, "s1", "/cli/inbox")
+	assert.match(q, /Q one\?/)
+	assert.doesNotMatch(q, /D one\?/)
+	const all = core.buildPassPrompt(["question", "decision", "followup"], passSnap, "s1", "/cli/inbox")
+	assert.match(all, /Q one\?/)
+	assert.match(all, /D one\?/)
+	assert.doesNotMatch(all, /FOLLOWUPS/)
+})
+
+await t("buildPassPrompt names the CLI record commands and the question tool", () => {
+	const p = core.buildPassPrompt(["question", "decision"], passSnap, "s1", "/cli/inbox")
+	assert.match(p, /bash \/cli\/inbox --session s1 answer Q<n>/)
+	assert.match(p, /bash \/cli\/inbox --session s1 resolve D<n>/)
+	assert.match(p, /`question` tool/)
+})
+
+await t("buildPassPrompt returns null when nothing in scope is open", () => {
+	assert.equal(core.buildPassPrompt(["followup"], passSnap, "s1"), null)
+})
+
 console.log("")
 console.log(`Total: ${pass + fail}  PASS: ${pass}  FAIL: ${fail}`)
 fs.rmSync(TMP, { recursive: true, force: true })
