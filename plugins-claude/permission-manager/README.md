@@ -195,7 +195,7 @@ shared with `scripts/check.jq` (see "Symlinks" below).
     its own probe), and its tip is an ancestor of the default branch, is
     contained in a remote-tracking ref, or its upstream is a remote-tracking
     ref that is `[gone]` (pushed, then deleted by the merge).
-  - `git worktree remove [-f] PATH` before a branch delete: every worktree git
+  - `git worktree remove --force PATH` before a branch delete: every worktree git
     could pick (PATH as a unique suffix of a worktree path, then by real path)
     is linked (not the main one, not bare), present, and the top of a worktree
     of the same repository; its branch then counts as no longer checked out.
@@ -384,8 +384,8 @@ Danger (all ask; there is no deny rule):
   `git-config-exec-key`, `git-c-exec-key`. A plain `git push` to any branch,
   including `master`, is not dangerous. `git-branch-force-delete` passes
   through instead when the repository state proves the delete loses nothing
-  (see "State-checked branch deletes"). `git worktree remove`, forced or not,
-  is not dangerous either: it is allowed (`git-worktree-remove` below).
+  (see "State-checked branch deletes"). `git worktree remove --force` is
+  not dangerous either: it is allowed (`git-worktree-remove` below).
 - network/exec checks: `net-pipe-interpreter`, `net-subst-interpreter`,
   `net-download-exec`, `secret-upload`, `secret-pipe-upload`,
   `ssh-local-command`.
@@ -463,9 +463,13 @@ Allow: `ro-basic`, `ro-noargs`, `ro-strings`, `ro-test`, `ro-printf`, `ro-file`,
 `zfs-ro`, `zpool-ro`, `printenv-name`.
 
 `git-worktree-remove` is the one allow that is not read-only:
-`git worktree remove [-f|--force]... PATH` (one path, any `-C`) is routine
+`git worktree remove -f|--force... PATH` (one path, any `-C`) is routine
 cleanup in agent worktree flows, so it is allowed even when the worktree is
-dirty, unpushed or locked. git itself refuses to remove the main worktree.
+dirty, unpushed or locked. git itself refuses to remove the main worktree. A
+plain `git worktree remove PATH` (no force) passes through: git first runs
+`status` inside the target worktree, which reads that worktree's own
+`config.worktree` (an exec-capable `core.fsmonitor` there would run) and the
+gate checks only the `-C` repository's config. `--force` skips that status.
 
 Every unit must also have resolved words, no output redirection other than
 `/dev/null`, `/dev/stdout`, `/dev/stderr` or an fd duplication, no input from a

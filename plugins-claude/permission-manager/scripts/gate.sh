@@ -719,14 +719,14 @@ branch_safe() {
 }
 
 # worktree_removed DIR PATH — record in REMOVED every worktree that
-# `git -C DIR worktree remove [-f] PATH` could pick, so a later `branch -D` of
+# `git -C DIR worktree remove --force PATH` could pick, so a later `branch -D` of
 # its branch is not refused as checked out. The remove itself is allowed
 # outright (rule git-worktree-remove); this only resolves the target. git
 # matches PATH as a unique suffix of a worktree path first, then by real path,
 # so every worktree either way would pick must be linked (not the main one, not
 # bare), present, and the top of a worktree of the same repository.
 worktree_removed() {
-  local abs real i w lt lp
+  local abs real i w lt lp add=""
   local -a cand=()
   repo_ok "$1" || return 1
   load_wts "$1" || return 1
@@ -748,8 +748,9 @@ worktree_removed() {
     repo_ok "$w" || return 1
     [[ "${COMMON[$w]}" == "${COMMON[$1]}" ]] || return 1
     [[ "$(pgit "$w" rev-parse --show-toplevel)" == "$w" ]] || return 1
-    REMOVED+="$w"$'\n'
+    add+="$w"$'\n'
   done
+  REMOVED+="$add"
   return 0
 }
 
@@ -798,7 +799,7 @@ demote_deletes() {
         ;;
       worktree)
         [[ ${#fld[@]} -eq 4 ]] || return 1
-        worktree_removed "$dir" "${fld[3]}" || return 1
+        worktree_removed "$dir" "${fld[3]}" || : # unresolved: its branch stays checked out
         ;;
       *) return 1 ;;
     esac

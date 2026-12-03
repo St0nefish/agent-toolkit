@@ -59,7 +59,7 @@ ASK	git filter-repo --path x
 ASK	git update-ref -d refs/heads/x
 ALLOW	git worktree remove --force wt
 ALLOW	git worktree remove -f wt
-ALLOW	git worktree remove wt
+PASS	git worktree remove wt
 ASK	git rebase --exec 'make test' main
 ASK	git rebase -x make main
 ASK	git rebase -ix make main
