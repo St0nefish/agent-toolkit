@@ -95,3 +95,54 @@ export function answerFeedback(id: string, note: string): string {
 }
 
 export { TRIAGE_VERBS }
+
+// --- interactive passes (triage, questions, decisions, followups) -----------
+// The four commands mirror the Claude skills in plugins-claude/inbox/reference/.
+// OpenCode commands cannot read plugin-relative files, so the procedure text is
+// carried here; keep it in step with those reference files.
+
+export type PassKind = "question" | "decision" | "followup"
+
+const PASS_PROCEDURES: Record<PassKind, (cli: string, sid: string) => string> = {
+	question: (cli, sid) =>
+		`QUESTIONS (Q-numbers). One \`question\` tool call per question, in Q order, because an answer can change the work or the next question. ` +
+		`Show the title and a line or two of context. Put the recommendation first, labelled "(Recommended)", then up to 3 alternatives; free text is the "other" path. ` +
+		`Act on the answer, then record it right away: bash ${cli} --session ${sid} answer Q<n>.`,
+	decision: (cli, sid) =>
+		`DECISIONS (D-numbers) are choices already made on a default. They are independent, so batch up to 4 per \`question\` tool call, in D order. ` +
+		`Show the title, what was chosen and a line of context. First option "Approve: <chosen>" (Recommended), then the considered alternatives (up to 3). ` +
+		`Approve: bash ${cli} --session ${sid} resolve D<n>. Alternative or free text: make that change to the work first, tell the user what changed, then resolve D<n>.`,
+	followup: (cli, sid) =>
+		`FOLLOWUPS (F-numbers) are work to consider before wrapping up. First give the user a few lines on the loose ends (uncommitted or unpushed work, open PR or worktree, background tasks). ` +
+		`Followups are independent, so batch up to 4 per \`question\` tool call, in F order, with options "Do it now", "Mark done" and "Keep open". ` +
+		`Do it now: do the work, then bash ${cli} --session ${sid} done F<n>. Mark done: done F<n>. Keep open or dismissed: leave it.`,
+}
+
+const PASS_ORDER: PassKind[] = ["question", "decision", "followup"]
+const PASS_ITEMS: Record<PassKind, keyof Snapshot["items"]> = {
+	question: "questions",
+	decision: "decisions",
+	followup: "followups",
+}
+
+// Prompt for an interactive pass over one kind, or all three for triage.
+// Returns null when nothing in scope is open, so the command can just say so.
+export function buildPassPrompt(
+	kinds: PassKind[],
+	snap: Snapshot,
+	sessionID: string,
+	cli = inboxCliPath(),
+): string | null {
+	const scope = PASS_ORDER.filter((k) => kinds.includes(k) && snap.items[PASS_ITEMS[k]].length > 0)
+	if (scope.length === 0) return null
+	const sections = scope.map(
+		(k) =>
+			`${PASS_PROCEDURES[k](cli, sessionID)}\nOpen items (JSON):\n${JSON.stringify(snap.items[PASS_ITEMS[k]], null, 2)}`,
+	)
+	return (
+		`Run an interactive inbox pass with the user, using the \`question\` tool for every prompt. ` +
+		`Rules: 2 to 4 options per question; if the user declines, skips or dismisses an item, leave it open and never record something they did not settle. ` +
+		`When the pass is done, say how many items of each kind remain.\n\n` +
+		sections.join("\n\n")
+	)
+}

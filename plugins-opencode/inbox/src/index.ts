@@ -6,6 +6,8 @@ import {
 	inboxCliPath,
 	inboxStateDir,
 	answerFeedback,
+	buildPassPrompt,
+	type PassKind,
 	type TriageAction,
 	type Snapshot,
 } from "./core.js"
@@ -14,12 +16,14 @@ import { Inbox } from "./rpc.js"
 const HINT_KEY = "agent-toolkit-inbox"
 const WATCH_DEBOUNCE_MS = 200
 
-const LIST_KINDS = {
-	"inbox:questions": { kind: "question", header: "Open inbox questions for this session" },
-	"inbox:decisions": { kind: "decision", header: "Open inbox decisions for this session" },
-	"inbox:followups": { kind: "followup", header: "Open inbox followups for this session" },
-	"inbox:show": { kind: "", header: "Full inbox for this session" },
-} as const
+// The four interactive passes, same as the Claude plugin: triage walks all
+// three kinds, the others one each.
+const PASSES: Record<string, PassKind[]> = {
+	"inbox:triage": ["question", "decision", "followup"],
+	"inbox:questions": ["question"],
+	"inbox:decisions": ["decision"],
+	"inbox:followups": ["followup"],
+}
 
 export default Plugin.define({
 	id: "agent-toolkit.inbox",
@@ -127,27 +131,24 @@ export default Plugin.define({
 			}
 		})()
 
-		// --- read commands (parity with the Claude inbox skills) --------------
-		// Claude ran the CLI through `!` blocks in skill bodies; OpenCode skills
-		// can't, and command files can't resolve plugin-relative paths — so the
-		// plugin registers the commands and shells out itself.
+		// --- interactive pass commands (parity with the Claude inbox skills) --
+		// Command files can't resolve plugin-relative paths, so the plugin
+		// registers the commands, reads the open items itself and hands the agent
+		// the pass procedure (buildPassPrompt) to run with the `question` tool.
 		const commandReg = await ctx.command.transform((editor) => {
-			for (const [name, { kind, header }] of Object.entries(LIST_KINDS)) {
+			for (const [name, kinds] of Object.entries(PASSES)) {
 				editor.add({
 					name,
-					description: `Show ${name.split(":")[1]} from the session inbox`,
+					description:
+						kinds.length > 1
+							? "Interactive pass over everything open in the session inbox"
+							: `Interactive pass over the open ${kinds[0]}s in the session inbox`,
 					execute: async ({ sessionID, prompt, delivery }) => {
-						const args = ["--session", sessionID, "list", "--format", "text"]
-						if (kind) args.push("--kind", kind)
-						const { execFile } = await import("node:child_process")
-						const { promisify } = await import("node:util")
-						const output = await promisify(execFile)("bash", [cli, ...args]).then((r) => r.stdout.trim())
-						await ctx.session.prompt({
-							...prompt,
-							sessionID,
-							delivery,
-							text: `${header} (present the list to the user as-is; do not act on it unless they ask):\n\n${output || "(inbox empty)"}`,
-						})
+						const snap = await readSnapshot(sessionID, cli)
+						const text =
+							buildPassPrompt(kinds, snap, sessionID, cli) ??
+							"The inbox has nothing open for this pass. Tell the user so and stop."
+						await ctx.session.prompt({ ...prompt, sessionID, delivery, text })
 					},
 				})
 			}
