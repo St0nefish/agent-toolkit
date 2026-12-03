@@ -10,7 +10,7 @@
     },
     {
       "name": "session-end",
-      "version": "22ffeb917fa0",
+      "version": "44b146471080",
       "files": [
         "SKILL.md",
         "scripts/git-wait",

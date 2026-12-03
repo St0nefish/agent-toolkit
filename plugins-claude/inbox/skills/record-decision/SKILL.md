@@ -38,7 +38,7 @@ credentials) or information is missing, use `park-question` instead.
 
 ## After recording
 
-- Keep working. Decisions are reviewed later via `/inbox:confirm` or at
+- Keep working. Decisions are reviewed later via `/inbox:decisions` or at
   session-end.
 - If the user redirects you about a decision in chat, adjust the work, then
   `<tracker path> --session <session id> resolve D<n>`, telling the user what changed.

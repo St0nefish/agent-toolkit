@@ -163,7 +163,7 @@
         "name": "Logan Gagne"
       },
       "category": "productivity",
-      "description": "Per-session inbox of questions (block on the user, drive a deterministic 'input needed' flag in hooks, statusline and notifications) and decisions (defaults the agent already took, reviewed later), with skills to view, answer and confirm them.",
+      "description": "Per-session inbox of questions (block on the user, drive a deterministic 'input needed' flag in hooks, statusline and notifications) and decisions (defaults the agent already took, reviewed later), with interactive skills to triage them.",
       "name": "inbox",
       "source": "./plugins-claude/inbox"
     },

@@ -46,17 +46,17 @@ session: `/clear` starts fresh. Open items of all three kinds survive `/compact`
 
 | Skill | Invocation | Purpose |
 |-------|------------|---------|
-| `/inbox:show` | user-only | Read-only view of everything open |
-| `/inbox:questions` | user-only | Interactive one-by-one pass (AskUserQuestion) over parked questions only: answer and record each |
-| `/inbox:decisions` | user-only | Read-only view of recorded decisions |
-| `/inbox:followups` | user-only | Read-only checklist of logged followups plus a live sweep of loose ends (uncommitted or unpushed work, open PR or worktree, pending Q and D items) |
-| `/inbox:respond` | user-only | Answer questions, then offer to confirm decisions |
-| `/inbox:answer` | user-only | Walk through questions in chat, merge duplicates, record answers |
-| `/inbox:confirm` | user-only | Confirm all open decisions (no args), or apply notes/exclusions |
-| `/inbox:triage` | user-only | Interactive one-by-one pass (AskUserQuestion): answer questions, approve or change decisions |
+| `/inbox:triage` | user-only | Interactive pass (AskUserQuestion) over everything: questions, then decisions, then followups |
+| `/inbox:questions` | user-only | Interactive pass over parked questions only, one prompt each; records every answer |
+| `/inbox:decisions` | user-only | Interactive pass over recorded decisions only: approve or change each (batched, up to 4 per prompt) |
+| `/inbox:followups` | user-only | Live sweep of loose ends (uncommitted or unpushed work, open PR or worktree), then an interactive pass over logged followups: do now, mark done, keep open |
 | `park-question` | model-only | When and how to park a blocking question |
 | `record-decision` | model-only | When and how to record a decision made on a default |
 | `record-followup` | model-only | When and how to log work to consider before wrapping up |
+
+The four user skills are thin wrappers over `reference/` (`ask-rules.md` plus one
+procedure file per kind), so the AskUserQuestion rules live in one place and
+`session-end` can run the same procedure inline.
 
 ## Tracker CLI
 
