@@ -592,8 +592,10 @@ git_clean() {
 # to allow) when the repository state shows that nothing would be lost. Every
 # probe failure, timeout or unexpected output keeps the ASK. Probes read the
 # repository only: global/system config is ignored, the repo-local config must
-# pass git_clean, and fsmonitor and optional index locks are off.
-DEMOTE_IDS=" git-branch-force-delete git-worktree-remove-force "
+# pass git_clean, and fsmonitor and optional index locks are off. Worktree
+# removes are allowed by rule; their d items only tell branch_safe which
+# worktrees the command removes before a branch delete.
+DEMOTE_IDS=" git-branch-force-delete "
 PROBE_DEADLINE=5 # seconds since start; each probe call is bounded by PTO too
 PTO=()
 command -v timeout >/dev/null 2>&1 && PTO=(timeout 2)
@@ -716,16 +718,16 @@ branch_safe() {
   tip_safe "$1" "$sha" "$2"
 }
 
-# worktree_safe DIR PATH — `git -C DIR worktree remove --force PATH` loses
-# nothing. git matches PATH as a unique suffix of a worktree path first, then
-# by real path, so every worktree either way would pick must be: linked (not
-# the main one, not bare), unlocked, present, free of submodules, with no
-# staged or modified tracked file and no untracked entry other than a
-# symlink, and on a branch whose tip passes tip_safe (or a detached HEAD that
-# does).
-worktree_safe() {
-  local abs real i n w name sha lt lp rc
-  local -a st=() cand=()
+# worktree_removed DIR PATH — record in REMOVED every worktree that
+# `git -C DIR worktree remove [-f] PATH` could pick, so a later `branch -D` of
+# its branch is not refused as checked out. The remove itself is allowed
+# outright (rule git-worktree-remove); this only resolves the target. git
+# matches PATH as a unique suffix of a worktree path first, then by real path,
+# so every worktree either way would pick must be linked (not the main one, not
+# bare), present, and the top of a worktree of the same repository.
+worktree_removed() {
+  local abs real i w lt lp
+  local -a cand=()
   repo_ok "$1" || return 1
   load_wts "$1" || return 1
   if [[ "$2" == /* ]]; then abs="$2"; else abs="$1/$2"; fi
@@ -740,39 +742,12 @@ worktree_safe() {
   ((${#cand[@]} > 0)) || return 1
   for i in "${cand[@]}"; do
     ((i > 0)) || return 1
-    [[ "${WT_FLAG[i]}" != *" bare "* && "${WT_FLAG[i]}" != *" locked "* && "${WT_FLAG[i]}" != *" prunable "* ]] || return 1
+    [[ "${WT_FLAG[i]}" != *" bare "* ]] || return 1
     w="${WT_REAL[i]}"
-    [[ -d "$w" && ! -L "$w" && ! -e "$w/.gitmodules" ]] || return 1
+    [[ -d "$w" && ! -L "$w" ]] || return 1
     repo_ok "$w" || return 1
-    # PATH must be the top of a worktree of the same repository: a missing or
-    # altered .git file would make git read a parent or another repository.
     [[ "${COMMON[$w]}" == "${COMMON[$1]}" ]] || return 1
     [[ "$(pgit "$w" rev-parse --show-toplevel)" == "$w" ]] || return 1
-    st=()
-    mapfile -d '' -t st < <(
-      pgit "$w" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none
-      printf 'rc=%s\0' "$?"
-    )
-    [[ "${st[-1]:-}" == rc=0 ]] || return 1
-    unset 'st[-1]'
-    for n in "${st[@]}"; do
-      [[ "$n" == "?? "?* ]] || return 1
-      [[ -L "$w/${n#\?\? }" ]] || return 1
-    done
-    # assume-unchanged (lowercase tag) and skip-worktree (S) entries hide
-    # local edits from status.
-    n=$(pgit "$w" ls-files -v) || return 1
-    rc=0
-    grep -qE "^([a-z]|S) " <<<"$n" || rc=$?
-    [[ $rc == 1 ]] || return 1 # 1 = no such entry; 0 = found; other = grep failed
-    if [[ -n "${WT_BRANCH[i]}" ]]; then
-      [[ "${WT_BRANCH[i]}" == refs/heads/?* ]] || return 1
-      name="${WT_BRANCH[i]#refs/heads/}"
-      sha=$(pgit "$1" rev-parse -q --verify "refs/heads/$name^{commit}") || return 1
-      tip_safe "$1" "$sha" "$name" || return 1
-    else
-      tip_safe "$1" "${WT_HEAD[i]}" || return 1
-    fi
     REMOVED+="$w"$'\n'
   done
   return 0
@@ -780,9 +755,10 @@ worktree_safe() {
 
 # demote_deletes — RES holds a top-level ASK. Sets RES[0]=PASS and returns 0
 # only if every danger id is demotable, the engine sent d items, and each
-# probes safe in order (a worktree removed earlier frees its branch).
+# probes safe in order (a worktree removed earlier frees its branch; a
+# worktree d item is only resolved, see worktree_removed).
 demote_deletes() {
-  local i item ids=0 v rest kind force dir t
+  local i item ids=0 v rest kind dir t
   local -a ds=() fld=()
   ((${#PTO[@]} > 0)) || return 1
   command -v git >/dev/null 2>&1 && command -v realpath >/dev/null 2>&1 || return 1
@@ -812,7 +788,7 @@ demote_deletes() {
     done
     fld+=("$rest")
     ((${#fld[@]} >= 4)) || return 1
-    kind="${fld[0]}" force="${fld[1]}" dir="${fld[2]}"
+    kind="${fld[0]}" dir="${fld[2]}"
     [[ "$dir" == /* ]] || return 1
     case "$kind" in
       branch)
@@ -821,8 +797,8 @@ demote_deletes() {
         done
         ;;
       worktree)
-        [[ "$force" == 1 && ${#fld[@]} -eq 4 ]] || return 1
-        worktree_safe "$dir" "${fld[3]}" || return 1
+        [[ ${#fld[@]} -eq 4 ]] || return 1
+        worktree_removed "$dir" "${fld[3]}" || return 1
         ;;
       *) return 1 ;;
     esac
