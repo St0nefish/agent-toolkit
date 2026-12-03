@@ -1003,6 +1003,47 @@
     ]
   },
   {
+    "id": "git-worktree-remove",
+    "cmd": [
+      "git"
+    ],
+    "sub": [
+      "worktree"
+    ],
+    "when": [
+      {
+        "pos": 1,
+        "in": [
+          "remove"
+        ]
+      },
+      {
+        "only": [
+          "-f",
+          "--force"
+        ]
+      },
+      {
+        "has": [
+          "-f",
+          "--force"
+        ]
+      },
+      {
+        "min_pos": 2
+      },
+      {
+        "max_pos": 2
+      },
+      {
+        "lead_only": {
+          "before": 1,
+          "flags": []
+        }
+      }
+    ]
+  },
+  {
     "id": "git-stash-list",
     "cmd": [
       "git"

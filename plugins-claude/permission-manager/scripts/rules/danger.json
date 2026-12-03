@@ -439,30 +439,6 @@
     "reason": "git update-ref -d deletes a ref"
   },
   {
-    "id": "git-worktree-remove-force",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "worktree"
-    ],
-    "when": [
-      {
-        "pos": 1,
-        "in": [
-          "remove"
-        ]
-      },
-      {
-        "has": [
-          "-f",
-          "--force"
-        ]
-      }
-    ],
-    "reason": "git worktree remove --force discards the worktree's changes"
-  },
-  {
     "id": "git-rebase-exec",
     "cmd": [
       "git"

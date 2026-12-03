@@ -6,13 +6,13 @@ classifier) and stays silent for everything else.
 
 | Outcome | When | Hook output |
 |---|---|---|
-| allow | every executed command is provably read-only | `permissionDecision: "allow"` |
+| allow | every executed command is provably read-only, or a forced `git worktree remove` | `permissionDecision: "allow"` |
 | ask | any command matches a danger rule, the command is too large to analyse (`oversize`), shfmt cannot parse it (`parse-error`), the jq engine failed (`engine-error`), or a passthrough's write targets could not be checked (`write-check`) | `permissionDecision: "ask"` with the reason |
 | passthrough | anything else, including a missing or unsupported dependency | nothing on stdout, exit 0 |
 
 Precedence over all commands in one Bash call: any danger hit asks (except a
-branch or worktree delete that the repository state proves safe, which passes
-through; see "State-checked branch and worktree deletes"); otherwise any
+branch delete that the repository state proves safe, which passes through; see
+"State-checked branch deletes"); otherwise any
 command that is not provably safe, or any syntax the engine cannot resolve, passes
 through; otherwise the call is allowed. A wrong allow is a bypass and a wrong
 passthrough is only slower, so every uncertainty passes through. The hook never
@@ -43,12 +43,14 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   pipelines, `&&`/`||`/`;` lists, subshells, blocks, `if`/`while`/`for`/`case`,
   function bodies, `time`, `coproc`, and command/process substitutions and
   backticks inside any word, redirect target, assignment or heredoc body.
+
 - **Words** are resolved to literals (quotes and backslashes removed, `~` and
   `$HOME` expanded) or marked unresolved with a reason (variable, command
   substitution, extended glob, ...). An unresolved command name
   or argument is never allowed, and a glob in a path operand or input redirect
   is never allowed (a wildcard such as `*_rsa` or `/etc/shado?` can match a
   secret that a lexical check cannot rule out).
+
 - **ANSI-C quotes** (`$'...'`) are decoded exactly as bash does: `\xHH`,
   `\NNN` (octal), `\uHHHH`, `\UHHHHHHHH`, `\a \b \e \E \f \n \r \t \v \\ \' \" \?`
   and `\cX`; the value ends at the first NUL, and any other escape (`\q`, `\x`
@@ -57,8 +59,10 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   or the end, or a decoded byte/code point outside ASCII (its rendering
   depends on the locale), leaves the word unresolved. `$"..."` locale quotes
   are plain double-quoted words.
+
 - **Brace expansion.** A word of several parts with an unquoted `{` (as in
   `{a,~/.ssh/con'f'ig}`) may expand across its quoted parts and is unresolved.
+
 - **Wrappers** (`sudo`, `doas`, `env`, `command`, `builtin`, `exec`, `nice`,
   `ionice`, `timeout`, `time`, `nohup`, `stdbuf`, `setsid`, `xargs`, `watch`,
   `busybox`, `sshpass`, `nsenter`, `chroot`, `runuser -u`) are stripped and the
@@ -68,15 +72,18 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   unit non-safe while danger rules still apply to the inner command. `nsenter`
   and `chroot` with no command run an interactive shell, so they count as a
   shell reading stdin (`curl ... | chroot /mnt` asks).
+
 - **Container and cluster exec.** `docker`/`podman exec`, `docker container
   exec`, `docker compose exec`, `docker-compose exec`, `kubectl`/`oc exec`,
   `incus`/`lxc exec` (inner argv after the container/pod, after `--` when
   given) are wrappers too: the inner argv is classified like any command, at
   any depth, and is never allowed.
+
 - **Payloads.** The program text given to `sh|bash|zsh|... -c`, `eval`, `su -c`,
   `runuser -c`, `watch`, `env -S`, `rsync -e`, `mosh --ssh`, or a literal
   heredoc/here-string/`echo` piped into a shell is re-parsed (up to depth 4,
   at most 16 payloads) for danger rules only; such a unit is never allowed.
+
 - **ssh.** For `ssh [opts] host CMD...` (also `autossh`, `mosh`, and `sshpass`
   in front of them) the remote command words are joined with spaces, as ssh
   does, and re-parsed as shell text like a `bash -c` payload, so `ssh h "bash
@@ -89,14 +96,17 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   `PermitLocalCommand=yes` on `ssh`/`autossh`/`scp`/`sftp` run a command on
   this host and ask (`ssh-local-command`). Write targets inside a remote
   payload are not resolved against the local filesystem.
+
 - **git** is normalised as `git [-C d] [-c k=v] [--git-dir=..]... SUBCMD args`.
   `-C` dirs become the base for relative path checks; `-c`, `--config-env`,
   `--exec-path`, `--git-dir`, `--work-tree`, `--bare` (which reads `./config`
   instead of `.git/config`), `-p`, a `-C` starting with a quoted `~`, and
   unknown global options make it non-safe; `-c`/`--config-env` with an alias
   or command-executing key asks.
+
 - **Paths** are canonicalised lexically (`..`, `.`, `//`, `~`, `$HOME`) for every
   rule. An unresolvable path is never treated as safe.
+
 - **Symlinks.** Lexical checks cannot see a symlink such as `./notes ->
   ~/.ssh/id_rsa`, so before printing an allow, `gate.sh` resolves every literal
   path operand and input-redirect target of the allowed units (the same
@@ -126,6 +136,7 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   `~` and `$HOME` expand only from the hook's own `HOME`; a symlinked `HOME` is
   mapped back so `~/` classes still match. Commands without path operands,
   git units or write targets fork nothing extra.
+
 - **Repo-local git config.** Read-only git commands run programs named in
   config (`core.fsmonitor` on `status`, `diff.*.textconv` on `log -p`, filter
   drivers, `core.pager`, `remote.*.uploadpack` on `ls-remote`, ...). Before
@@ -158,10 +169,13 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   `core.sshCommand`, `credential.helper`, `include.path`,
   `url.*.insteadOf`, diff/merge/filter drivers and `textconv` always pass
   through.
-- **State-checked branch and worktree deletes.** An ask whose every danger id
-  is `git-branch-force-delete` or `git-worktree-remove-force` is demoted to a
-  passthrough (never an allow) when the repository shows that nothing would be
-  lost. The engine stays lexical: for each such unit it reports the kind, the
+
+- **State-checked branch deletes.** An ask whose every danger id is
+  `git-branch-force-delete` is demoted to a passthrough (never an allow) when
+  the repository shows that nothing would be lost. The engine stays lexical:
+  for each such unit, and for each `git worktree remove` before the last one
+  (allowed by rule, reported only so the branch it frees is known), it reports
+  the kind, the
   raw `-C` directory, the targets and the number of force flags (extra items
   tagged `d`), plus every fired rule id (items tagged `i`). It sends `d` items
   only for a top-level command whose deletes are plain statements or `&&`/`||`
@@ -181,16 +195,16 @@ shared with `scripts/check.jq` (see "Symlinks" below).
     its own probe), and its tip is an ancestor of the default branch, is
     contained in a remote-tracking ref, or its upstream is a remote-tracking
     ref that is `[gone]` (pushed, then deleted by the merge).
-  - `git worktree remove --force PATH`: exactly one force flag (`-f -f`
-    removes locked worktrees); every worktree git could pick (PATH as a unique
-    suffix of a worktree path, then by real path) is linked (not the main one),
-    unlocked, present, has no `.gitmodules`, no staged or modified tracked file,
-    no untracked entry other than a symlink (ignored files are discarded), and
-    its branch tip passes the reachability test above (a detached HEAD must be
-    an ancestor of the default branch or on a remote-tracking ref).
+  - `git worktree remove --force PATH` before a branch delete: every worktree git
+    could pick (PATH as a unique suffix of a worktree path, then by real path)
+    is linked (not the main one, not bare), present, and the top of a worktree
+    of the same repository; its branch then counts as no longer checked out.
+    Its state (dirty, unpushed, locked) is not checked: the remove itself is
+    allowed outright by the `git-worktree-remove` rule.
 
   Any other fired id (`git-branch-delete-force` included), a nested payload,
   a probe failure or a timeout keeps the ask.
+
 - **Operator probe.** shfmt encodes operators as integers before v3.14 and as
   strings since. `gate.sh` prepends a fixed five-statement preamble to every
   parse, and `engine.jq` reads the encoding from it, so there is no separate
@@ -293,16 +307,20 @@ A layer file:
 
 - Entries use the same fields as the shipped tables. `"@name"` resolves against the
   merged `regex` and `tools.arg_specs`.
+
 - Added ids, regex names and `tools.arg_specs` names must contain a `.`
   (`owner.name`), so they cannot shadow a shipped one. A duplicate id rejects the
   file. `check` is reserved for shipped rules, and a layer `verdict` is `ask` or
   `deny`.
+
 - `override.<id>` merges fields into the existing entry in place (`when` is
   replaced, not appended; allow is first-match, so the position is kept).
   `disable` removes entries by id. An id that does not exist is ignored with a
   note, so an update that drops a shipped id does not take your file with it.
+
 - Added allow entries still pass every existing check: resolved words, secret
   paths, redirects, `resolve_check` and `git_clean`.
+
 - **Sensitive paths.** The only location-based guard: a command that names a
   sensitive path (as an argument, a redirect target or the `git -C`/`env -C`
   directory) is never auto-allowed, wherever it runs. The shipped list is
@@ -319,12 +337,17 @@ A layer file:
   Entries are `~/...` or absolute paths and cover everything below them.
   `disable` is user/system only; project layers may only `add`. Name-based
   checks (`id_rsa`, `.env`, ...) are separate and stay on.
-- The state-checked demotion keys on the two shipped ids
-  `git-branch-force-delete` and `git-worktree-remove-force`. `disable` either
-  to never ask for that delete; to always ask, even when nothing would be lost,
-  add your own rule (its `owner.name` id is not demotable) matching the same
-  command, for example `{"id": "user.branch-delete", "cmd": ["git"], "sub":
-  ["branch"], "when": [{"has": ["-D"]}], "reason": "..."}`.
+
+- The state-checked demotion keys on the shipped id
+  `git-branch-force-delete`. `disable` it to never ask for that delete; to
+  always ask, even when nothing would be lost, add your own rule (its
+  `owner.name` id is not demotable) matching the same command, for example
+  `{"id": "user.branch-delete", "cmd": ["git"], "sub": ["branch"], "when":
+  [{"has": ["-D"]}], "reason": "..."}`. To ask again before
+  `git worktree remove --force`, add a danger rule such as `{"id":
+  "user.worktree-remove-force", "cmd": ["git"], "sub": ["worktree"], "when":
+  [{"pos": 1, "in": ["remove"]}, {"has": ["-f", "--force"]}], "reason":
+  "..."}` (a danger hit outranks the allow).
 
 Every file is validated (`scripts/validate.jq`): known keys and `version`, the
 sections the layer allows, the id format, regexes that compile, and known clause
@@ -357,12 +380,12 @@ Danger (all ask; there is no deny rule):
   `git-restore-all`, `git-stash-drop`, `git-branch-force-delete`,
   `git-branch-delete-force`, `git-tag-delete`, `git-reflog-expire`,
   `git-gc-prune-now`, `git-prune`, `git-filter-history`,
-  `git-update-ref-delete`, `git-worktree-remove-force`, `git-rebase-exec`,
+  `git-update-ref-delete`, `git-rebase-exec`,
   `git-config-exec-key`, `git-c-exec-key`. A plain `git push` to any branch,
-  including `master`, is not dangerous. `git-branch-force-delete` and
-  `git-worktree-remove-force` pass through instead when the repository state
-  proves the delete loses nothing (see "State-checked branch and worktree
-  deletes").
+  including `master`, is not dangerous. `git-branch-force-delete` passes
+  through instead when the repository state proves the delete loses nothing
+  (see "State-checked branch deletes"). `git worktree remove --force` is
+  not dangerous either: it is allowed (`git-worktree-remove` below).
 - network/exec checks: `net-pipe-interpreter`, `net-subst-interpreter`,
   `net-download-exec`, `secret-upload`, `secret-pipe-upload`,
   `ssh-local-command`.
@@ -433,10 +456,20 @@ Allow: `ro-basic`, `ro-noargs`, `ro-strings`, `ro-test`, `ro-printf`, `ro-file`,
 `git-branch-list`, `git-branch-list-pattern`, `git-tag-list`,
 `git-tag-list-pattern`, `git-remote-list`, `git-remote-get-url`,
 `git-remote-show`, `git-config-read`, `git-config-get`, `git-worktree-list`,
-`git-stash-list`, `git-reflog-show`, `git-reflog-show-explicit`, `docker-ro`,
+`git-worktree-remove`, `git-stash-list`, `git-reflog-show`,
+`git-reflog-show-explicit`, `docker-ro`,
 `docker-stats`, `docker-compose-ro`, `systemctl-ro`, `journalctl-ro`,
 `top-batch`, `ip-show`, `ip-route-get`, `ss-ro`, `ping-count`, `dns-lookup`,
 `zfs-ro`, `zpool-ro`, `printenv-name`.
+
+`git-worktree-remove` is the one allow that is not read-only:
+`git worktree remove -f|--force... PATH` (one path, any `-C`) is routine
+cleanup in agent worktree flows, so it is allowed even when the worktree is
+dirty, unpushed or locked. git itself refuses to remove the main worktree. A
+plain `git worktree remove PATH` (no force) passes through: git first runs
+`status` inside the target worktree, which reads that worktree's own
+`config.worktree` (an exec-capable `core.fsmonitor` there would run) and the
+gate checks only the `-C` repository's config. `--force` skips that status.
 
 Every unit must also have resolved words, no output redirection other than
 `/dev/null`, `/dev/stdout`, `/dev/stderr` or an fd duplication, no input from a

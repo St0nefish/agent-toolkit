@@ -57,8 +57,8 @@ PASS	git prune -n
 ASK	git filter-branch --tree-filter x HEAD
 ASK	git filter-repo --path x
 ASK	git update-ref -d refs/heads/x
-ASK	git worktree remove --force wt
-ASK	git worktree remove -f wt
+ALLOW	git worktree remove --force wt
+ALLOW	git worktree remove -f wt
 PASS	git worktree remove wt
 ASK	git rebase --exec 'make test' main
 ASK	git rebase -x make main

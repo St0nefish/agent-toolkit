@@ -1056,14 +1056,20 @@ include "lits";
   | (if $verdict == "ASK" or $verdict == "DENY" then
        "permission-manager: " + $pre + ([$hits[] | select(($verdict == "DENY") == (.verdict == "deny"))][0].reason)
        + " [" + ([$hits[].id] | join(", ")) + "]"
-     elif $verdict == "ALLOW" then "permission-manager: read-only [" + ([$verdicts[].why] | unique | join(", ")) + "]"
+     elif $verdict == "ALLOW" then
+       ([$verdicts[].why] | unique) as $whys
+       # git-worktree-remove is the one allow that is not read-only.
+       | "permission-manager: " + (if any($whys[]; . == "git-worktree-remove") then "allowed" else "read-only" end)
+         + " [" + ($whys | join(", ")) + "]"
      elif ($units | length) == 0 then "no commands"
      else ($struct + [$verdicts[] | select(.ok | not) | .why])[0] end) as $reason
   # d items: a top-level ASK whose every danger hit is a table rule on a
   # dshape unit, with no unresolved word and no structural non-safety (write
   # redirect, background job, function, export, ...) anywhere,
   # and only allowed (read-only) units, never cd/pushd/popd, before the last
-  # such unit. One item per hit unit, in execution order:
+  # such unit. One item per hit unit, plus one per (allowed) worktree remove
+  # before the last hit so gate.sh knows which branches it frees, in
+  # execution order:
   # "d<TAB>kind<TAB>force-count<TAB>dir<TAB>target..." (no field holds a tab:
   # control characters make dshape null). gate.sh may demote the ASK to PASS
   # only when every i id is one it knows and every d item probes safe.
@@ -1076,7 +1082,7 @@ include "lits";
        | if $last != null and all($du[] | select(.hit); .d != null)
             and all($du[] | select(.i < $last and (.hit | not)); . as $x
                     | $verdicts[$x.i].ok and (($units[$x.i].name // "") | inlist(["cd", "pushd", "popd"]) | not))
-         then [$du[] | select(.hit) | .d | "d\t" + ([.k, (.f | tostring), .dir] + .t | join("\t"))]
+         then [$du[] | select(.hit or (.i < $last and .d.k? == "worktree")) | .d | "d\t" + ([.k, (.f | tostring), .dir] + .t | join("\t"))]
          else [] end
      else [] end) as $dext
   # Tagged extras for gate.sh: p/s = local/remote program text to re-parse;
