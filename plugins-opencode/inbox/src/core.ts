@@ -125,6 +125,45 @@ const PASS_ITEMS: Record<PassKind, keyof Snapshot["items"]> = {
 	followup: "followups",
 }
 
+// Mirrors plugins-claude/inbox/reference/reconsider.md: settle what the session
+// already resolved before anything is asked. Keep in step with that file.
+export function reconsiderProcedure(cli: string, sid: string): string {
+	const p = `bash ${cli} --session ${sid}`
+	return (
+		`RECONSIDER (do this first, without asking the user anything). Check every open item below against the conversation so far and the live state; look it up (git log, git status, gh or tea, the file the item names) rather than recalling it. ` +
+		`Question the user already answered in chat: ${p} answer Q<n> --note '<evidence>'. ` +
+		`Never close a question on your own reading that the work it gated was dropped or done another way (it was parked because a guess was unsafe); leave it open and ${p} update Q<n> --context '<what changed>'. ` +
+		`Decision the user already approved or redirected in chat, with any redirect already applied: ${p} resolve D<n> --note '<evidence>'. ` +
+		`Decision overtaken by a different choice in the work: do not resolve it; ${p} update D<n> --chosen '<current choice>' so the user reviews the choice in effect. ` +
+		`Followup whose work is verifiably done (a commit, a file state, a merged PR, a filed issue) or that the user declined: ${p} done F<n> --note '<evidence>'. ` +
+		`Still open but out of date: ${p} update <id> with corrected fields. Otherwise leave it open. ` +
+		`Evidence rule: settle only on concrete evidence you can name in --note (a paraphrased user message, a commit SHA, a file and what it now contains, a PR or issue number); single-quote it and avoid quotes, $ and backticks inside. ` +
+		`Your own sense that it is probably fine, time passing, or the user not objecting is not evidence; when in doubt, leave it open. ` +
+		`The tracker does not store --note yet, so your report is the only record: report one line per item settled or updated, with its evidence (or one line saying nothing changed).`
+	)
+}
+
+function openKinds(kinds: PassKind[], snap: Snapshot): PassKind[] {
+	return PASS_ORDER.filter((k) => kinds.includes(k) && snap.items[PASS_ITEMS[k]].length > 0)
+}
+
+// Prompt for the standalone reconsider command over every open item. Returns
+// null when the inbox is empty.
+export function buildReconsiderPrompt(snap: Snapshot, sessionID: string, cli = inboxCliPath()): string | null {
+	const scope = openKinds(PASS_ORDER, snap)
+	if (scope.length === 0) return null
+	const items = scope.map(
+		(k) => `Open ${PASS_ITEMS[k]} (JSON):\n${JSON.stringify(snap.items[PASS_ITEMS[k]], null, 2)}`,
+	)
+	return (
+		`Reconsider the session inbox. This is not interactive: do not use the \`question\` tool. ` +
+		`When done, say how many items of each kind remain and that /inbox:triage handles the rest.\n\n` +
+		reconsiderProcedure(cli, sessionID) +
+		"\n\n" +
+		items.join("\n\n")
+	)
+}
+
 // Prompt for an interactive pass over one kind, or all three for triage.
 // Returns null when nothing in scope is open, so the command can just say so.
 export function buildPassPrompt(
@@ -133,16 +172,19 @@ export function buildPassPrompt(
 	sessionID: string,
 	cli = inboxCliPath(),
 ): string | null {
-	const scope = PASS_ORDER.filter((k) => kinds.includes(k) && snap.items[PASS_ITEMS[k]].length > 0)
+	const scope = openKinds(kinds, snap)
 	if (scope.length === 0) return null
 	const sections = scope.map(
 		(k) =>
-			`${PASS_PROCEDURES[k](cli, sessionID)}\nOpen items (JSON):\n${JSON.stringify(snap.items[PASS_ITEMS[k]], null, 2)}`,
+			`${PASS_PROCEDURES[k](cli, sessionID)}\nOpen items before RECONSIDER (JSON):\n${JSON.stringify(snap.items[PASS_ITEMS[k]], null, 2)}`,
 	)
 	return (
 		`Run an interactive inbox pass with the user, using the \`question\` tool for every prompt. ` +
-		`Rules: 2 to 4 options per question; if the user declines, skips or dismisses an item, leave it open and never record something they did not settle. ` +
+		`Before the first prompt, run the RECONSIDER step below and show its report. The item lists below are a snapshot taken before that step: afterwards re-run bash ${cli} --session ${sessionID} list --kind <kind> --json for each kind in this pass and ask only about what it returns. If none are left, say so and stop. ` +
+		`Rules: 2 to 4 options per question; if the user declines, skips or dismisses an item, leave it open and never record something they did not settle (RECONSIDER is the one exception: it settles what the user already settled earlier, or work already done, on named evidence). ` +
 		`When the pass is done, say how many items of each kind remain.\n\n` +
+		reconsiderProcedure(cli, sessionID) +
+		"\n\n" +
 		sections.join("\n\n")
 	)
 }
