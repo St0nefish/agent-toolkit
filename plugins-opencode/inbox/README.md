@@ -13,10 +13,12 @@ OpenCode has real TUI slots, so state is **continuously visible** and triage is
   state machine every harness shares), watches the state dir and emits
   `changed` events, drops a one-time session instruction hint at
   `session.created` (replaces the Claude `SessionStart`/`UserPromptSubmit`
-  hook loop), and registers the four interactive commands
-  `inbox:triage|questions|decisions|followups` (same set as the Claude plugin):
-  each reads the open items and has the agent walk them with the `question`
-  tool, recording every settled item through the CLI.
+  hook loop), and registers the interactive commands
+  `inbox:triage|questions|decisions|followups` plus the non-interactive
+  `inbox:reconsider` (same set as the Claude plugin): each pass first has the
+  agent settle items the session already resolved, on named evidence, then
+  walk what is left with the `question` tool, recording every settled item
+  through the CLI.
 - **TUI plugin** (`src/tui.tsx`): footer flag (`🛑 N · ✎ D · ☐ F`), sidebar
   block with the session's open questions, and an `/inbox` triage panel
   (↑/↓ move, `a` answer, `d` acknowledge, `r` refresh). Answering writes

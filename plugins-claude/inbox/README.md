@@ -50,13 +50,16 @@ session: `/clear` starts fresh. Open items of all three kinds survive `/compact`
 | `/inbox:questions` | user-only | Interactive pass over parked questions only, one prompt each; records every answer |
 | `/inbox:decisions` | user-only | Interactive pass over recorded decisions only: approve or change each (batched, up to 4 per prompt) |
 | `/inbox:followups` | user-only | Live sweep of loose ends (uncommitted or unpushed work, open PR or worktree), then an interactive pass over logged followups: do now, mark done, keep open |
+| `/inbox:reconsider` | user-only | Non-interactive sweep: settle items the conversation or the work already resolved (answered in chat, done in a commit), update stale ones, report each with its evidence. Runs automatically at the start of the four passes above and in `session-end` |
 | `park-question` | model-only | When and how to park a blocking question |
 | `record-decision` | model-only | When and how to record a decision made on a default |
 | `record-followup` | model-only | When and how to log work to consider before wrapping up |
 
-The four user skills are thin wrappers over `reference/` (`ask-rules.md` plus one
-procedure file per kind), so the AskUserQuestion rules live in one place and
-`session-end` can run the same procedure inline.
+The user skills are thin wrappers over `reference/` (`ask-rules.md`, one
+procedure file per kind, and `reconsider.md`), so the AskUserQuestion rules live in
+one place and `session-end` can run the same procedures inline. `ask-rules.md` runs
+`reconsider.md` before the first prompt of every pass, so you are never asked about
+an item the session already settled.
 
 ## Tracker CLI
 

@@ -381,6 +381,8 @@ q --session f1 done F1
 check "done F1" "$([[ "$OUT" == "F1 done" ]] && echo 0 || echo 1)" "out=$OUT"
 q --session f1 done F1
 check "done unknown id exits 1" "$([[ $CODE -eq 1 ]] && echo 0 || echo 1)" "code=$CODE err=$ERR"
+q --session f1 done F3 --note "landed in abc1234"
+check "done accepts --note (reconsider pass)" "$([[ "$OUT" == "F3 done" && $CODE -eq 0 ]] && echo 0 || echo 1)" "out=$OUT err=$ERR"
 q --session f1 answer F2
 check "answer on a followup points at done" "$([[ $CODE -eq 1 && "$ERR" == *"done F2"* ]] && echo 0 || echo 1)" "code=$CODE err=$ERR"
 q --session f1 done Q1

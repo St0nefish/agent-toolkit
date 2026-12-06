@@ -165,7 +165,14 @@ This step finishes completely, with every response handled and recorded, before
 step 6 begins. Never show the ship prompt while a triage offer or any triage
 question is unanswered.
 
-1. Using the command prefix from that context, run `<prefix> list --kind decision
+1. **Reconsider first.** Read `reconsider.md` in the `reference` directory of the
+   inbox plugin root (the directory one level above the tracker script's
+   `scripts/` directory in the command prefix) and run it over all three kinds. It
+   is not interactive: it settles the items this session already resolved (an
+   answer given in chat, a followup done in a commit) on named evidence and reports
+   each one, so nothing below asks about work already done. If that file cannot be
+   read, skip this sub-step.
+   Then, using the command prefix from that context, run `<prefix> list --kind decision
    --format md --full`, `<prefix> list --kind question --format md --full` and
    `<prefix> list --kind followup --format md --full`. If nothing is pending, skip
    silently.
@@ -177,7 +184,8 @@ question is unanswered.
      user-invocable only, so do not call it via `Skill`: read the files `ask-rules.md`,
      `questions.md` and `decisions.md` in the `reference` directory of the inbox
      plugin root (the directory one level above the tracker script's `scripts/`
-     directory in the command prefix) and carry out their steps (questions first, then decisions, recording every answer or
+     directory in the command prefix) and carry out their steps; ask-rules'
+     "Reconsider first" already ran in sub-step 1, so do not repeat it (questions first, then decisions, recording every answer or
      resolution with `<prefix> answer Q<n>` / `<prefix> resolve D<n>`). Followups
      are handled by step 3, not here. If a decision is changed or
      rejected, make the adjustment to the work first. If that file cannot be read,

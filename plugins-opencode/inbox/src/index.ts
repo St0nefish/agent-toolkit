@@ -7,6 +7,7 @@ import {
 	inboxStateDir,
 	answerFeedback,
 	buildPassPrompt,
+	buildReconsiderPrompt,
 	type PassKind,
 	type TriageAction,
 	type Snapshot,
@@ -17,7 +18,8 @@ const HINT_KEY = "agent-toolkit-inbox"
 const WATCH_DEBOUNCE_MS = 200
 
 // The four interactive passes, same as the Claude plugin: triage walks all
-// three kinds, the others one each.
+// three kinds, the others one each. Each starts with the reconsider step
+// (buildPassPrompt); inbox:reconsider is registered separately below.
 const PASSES: Record<string, PassKind[]> = {
 	"inbox:triage": ["question", "decision", "followup"],
 	"inbox:questions": ["question"],
@@ -152,6 +154,17 @@ export default Plugin.define({
 					},
 				})
 			}
+			// Non-interactive: settle what the session already resolved, ask nothing.
+			editor.add({
+				name: "inbox:reconsider",
+				description: "Settle inbox items the session already resolved, without asking anything",
+				execute: async ({ sessionID, prompt, delivery }) => {
+					const snap = await readSnapshot(sessionID, cli)
+					const text =
+						buildReconsiderPrompt(snap, sessionID, cli) ?? "The inbox has nothing open. Tell the user so and stop."
+					await ctx.session.prompt({ ...prompt, sessionID, delivery, text })
+				},
+			})
 		})
 
 		return () => {

@@ -122,6 +122,31 @@ await t("buildPassPrompt returns null when nothing in scope is open", () => {
 	assert.equal(core.buildPassPrompt(["followup"], passSnap, "s1"), null)
 })
 
+await t("buildPassPrompt runs the reconsider step before any pass section", () => {
+	const p = core.buildPassPrompt(["question", "decision"], passSnap, "s1", "/cli/inbox")
+	const reconsider = p.indexOf("RECONSIDER")
+	assert.ok(reconsider >= 0, "has a RECONSIDER section")
+	assert.ok(reconsider < p.indexOf("QUESTIONS"), "RECONSIDER precedes QUESTIONS")
+	assert.match(p, /answer Q<n> --note/)
+	assert.match(p, /re-run bash \/cli\/inbox --session s1 list --kind <kind> --json/)
+	assert.match(p, /Never close a question on your own reading/)
+	assert.match(p, /resolve D<n> --note/)
+	assert.match(p, /done F<n> --note/)
+})
+
+await t("buildReconsiderPrompt lists every open kind and asks nothing", () => {
+	const p = core.buildReconsiderPrompt(passSnap, "s1", "/cli/inbox")
+	assert.match(p, /Q one\?/)
+	assert.match(p, /D one\?/)
+	assert.match(p, /do not use the `question` tool/)
+	assert.doesNotMatch(p, /QUESTIONS \(Q-numbers\)/)
+})
+
+await t("buildReconsiderPrompt returns null on an empty inbox", () => {
+	const empty = { counts: core.EMPTY_COUNTS, items: { questions: [], decisions: [], followups: [] } }
+	assert.equal(core.buildReconsiderPrompt(empty, "s1", "/cli/inbox"), null)
+})
+
 console.log("")
 console.log(`Total: ${pass + fail}  PASS: ${pass}  FAIL: ${fail}`)
 fs.rmSync(TMP, { recursive: true, force: true })
