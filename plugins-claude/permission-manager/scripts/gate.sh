@@ -171,6 +171,19 @@ note_rules() {
     '{ts: (now | todate), decision: "RULES_ERROR", reason: $r, command: "", cwd: $c}' 2>/dev/null)"
 }
 
+# ---------- tier ----------
+# strict | standard | lenient. PERMISSION_MANAGER_TIER wins; otherwise auto mode
+# (Claude Code's own classifier reviews what the hook leaves undecided) is
+# lenient and every other mode is standard. An invalid value is standard, with a
+# note, so a typo can never loosen the gate. Only `lenient` changes behaviour: it
+# hands the ASKs in LENIENT_IDS to the normal permission flow (see tier_demote).
+TIER=standard
+case "${PERMISSION_MANAGER_TIER:-}" in
+  strict | standard | lenient) TIER="$PERMISSION_MANAGER_TIER" ;;
+  "") [[ "$MODE" == auto ]] && TIER=lenient ;;
+  *) note_rules "ignoring PERMISSION_MANAGER_TIER=${PERMISSION_MANAGER_TIER:0:20}: expected strict, standard or lenient" ;;
+esac
+
 # ---------- rule layers ----------
 # shipped (scripts/rules) < system < user < project. With no layer file the
 # shipped tables are used directly and nothing below costs a process. Otherwise
@@ -809,6 +822,35 @@ demote_deletes() {
   return 0
 }
 
+# ---------- lenient tier ----------
+# Rules whose ASK the lenient tier hands to the normal permission flow (Claude's
+# auto-mode classifier, the user's own rules): they fire on keywords or force
+# flags and are mostly benign in practice. Everything else keeps asking:
+# persistence, zfs/zpool, secret upload, history rewrites on a remote, reset
+# --hard, device and filesystem wipes, power, firewall and every structural ask
+# (oversize, parse-error, engine-error, write-check).
+LENIENT_IDS=" interp-inline-exec fs-rm-recursive-broad git-branch-force-delete git-branch-delete-force
+ git-worktree-remove-force docker-rm-force docker-obj-rm-force git-c-exec-key git-config-exec-key "
+
+# tier_demote — RES holds an ASK. In the lenient tier, when every danger id of
+# the ASK is in LENIENT_IDS, turns it into a PASS (never an allow), logs it as
+# `defer-tier`, and returns 0. Any other ASK (no ids, unknown id) returns 1.
+tier_demote() {
+  local i item ids=0 aud
+  [[ "$TIER" == lenient ]] || return 1
+  for ((i = 4; i < ${#RES[@]}; i++)); do
+    item="${RES[i]}"
+    [[ "${item%%$'\t'*}" == i ]] || continue
+    [[ "$LENIENT_IDS" == *" ${item#*$'\t'} "* ]] || return 1
+    ids=$((ids + 1))
+  done
+  ((ids > 0)) || return 1
+  aud=$("${TO[@]}" jq -c '.decision = "defer-tier"' <<<"${RES[3]}" 2>/dev/null) && [[ -n "$aud" ]] && audit_write "$aud"
+  [[ -n "${PM_GATE_DEBUG:-}" ]] && printf 'tier-demoted: %s\n' "${RES[1]}" >&2
+  RES[0]=PASS
+  return 0
+}
+
 emit() { # emit HOOK_JSON AUDIT_JSON
   local out="$1" flat
   audit_write "$2"
@@ -859,7 +901,7 @@ case "${RES[0]}" in
   DENY) emit "${RES[2]}" "${RES[3]}" ;;
   # A demoted ASK continues as a PASS: its payloads and write targets are
   # still checked below.
-  ASK) demote_deletes || emit "${RES[2]}" "${RES[3]}" ;;
+  ASK) demote_deletes || tier_demote || emit "${RES[2]}" "${RES[3]}" ;;
 esac
 split_extras 0 0
 
@@ -899,7 +941,8 @@ while ((${#queue[@]} > 0 && seen < MAX_PAYLOADS)); do
   [[ -n "$text" ]] || continue
   classify "$text" "$depth" || continue
   case "${RES[0]}" in
-    ASK | DENY) emit "${RES[2]}" "${RES[3]}" ;;
+    ASK) tier_demote || emit "${RES[2]}" "${RES[3]}" ;;
+    DENY) emit "${RES[2]}" "${RES[3]}" ;;
   esac
   cands=() gits=()
   split_extras "$depth" "$remote"

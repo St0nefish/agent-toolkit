@@ -758,9 +758,36 @@ for two marker echoes), run
 then filter `permission.*` events in `<scratch>/session-state/*/events.jsonl`.
 Whether `ask` forces a human prompt in non-assisted (default) mode was not tested.
 
+## Tiers
+
+A hook `ask` always prompts, even in auto mode (the classifier does not decide
+it); a passthrough goes to the classifier. The tier chooses how many policy asks
+the hook keeps.
+
+| Tier | Selected by | Behaviour |
+|---|---|---|
+| `standard` | default, or `PERMISSION_MANAGER_TIER=standard` | every danger rule asks (unchanged) |
+| `lenient` | `permission_mode` is `auto`, or `PERMISSION_MANAGER_TIER=lenient` | the asks of keyword and force-flag rules become passthrough, so the classifier (or your own rules) decides |
+| `strict` | `PERMISSION_MANAGER_TIER=strict` | same rules as `standard`, but auto mode does not select `lenient` |
+
+`PERMISSION_MANAGER_TIER` wins over the mode. The hook payload carries no model
+or backend, so a local model run in auto mode must set `strict` (for example in
+the launch alias or `settings.json` `env`). An invalid value is `standard`, with
+one note per session.
+
+`lenient` demotes an ask only when every danger id behind it is in `LENIENT_IDS`
+(`gate.sh`): `interp-inline-exec`, `fs-rm-recursive-broad`,
+`git-branch-force-delete`, `git-branch-delete-force`, `git-worktree-remove-force`,
+`docker-rm-force`, `docker-obj-rm-force`, `git-c-exec-key`, `git-config-exec-key`.
+Never demoted: persistence, zfs/zpool, secret upload, force push, `reset --hard`,
+device and filesystem wipes, power and firewall rules, downloads piped to a shell,
+and every structural ask (`oversize`, `parse-error`, `engine-error`,
+`write-check`). A demoted ask is never an allow, and its payloads and write
+targets are still checked. Each demotion is logged with decision `defer-tier`.
+
 ## Audit log
 
-ALLOW, ASK and DENY decisions (not passthroughs) are appended as JSON lines to
+ALLOW, ASK, DENY and `defer-tier` (an ask the lenient tier handed on) decisions, not passthroughs, are appended as JSON lines to
 `${PERMISSION_AUDIT_LOG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/permission-audit.jsonl}`
 (on Copilot: `${COPILOT_HOME:-$HOME/.copilot}/permission-audit.jsonl`)
 with `ts`, `decision`, `reason`, `command` (first 200 characters only, for
