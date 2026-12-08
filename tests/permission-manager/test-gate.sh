@@ -491,6 +491,49 @@ run_gate "$(payload "$big")"
 elapsed_ms=$(((${EPOCHREALTIME/./} - ${start/./}) / 1000))
 check "command > 20 KB: ask (oversize)" "$([[ "$DECISION" == ASK && $CODE -eq 0 ]] && grep -q oversize <<<"$OUT" && echo 0 || echo 1)" "$DECISION"
 check "command > 20 KB: fast (${elapsed_ms} ms < 1000)" "$([[ $elapsed_ms -lt 1000 ]] && echo 0 || echo 1)"
+# A quoted-delimiter heredoc body is inert data: a long Markdown table written
+# with `cat > file <<'EOF'` is a plain file write (passthrough), not an oversize
+# ask, and its pipes do not count toward the operator limit.
+hd_body=$(for i in $(seq 1 400); do printf '| row %s | lemker/unifi-os-server | a | b | c | d | e | f |\n' "$i"; done)
+hd_check() { # hd_check NAME EXPECTED COMMAND [REASON_TEXT]
+  start=$EPOCHREALTIME
+  run_gate "$(payload "$3")"
+  elapsed_ms=$(((${EPOCHREALTIME/./} - ${start/./}) / 1000))
+  check "heredoc: $1" "$([[ "$DECISION" == "$2" && ($# -lt 4 || "$OUT" == *"$4"*) && $elapsed_ms -lt 3000 ]] && echo 0 || echo 1)" "got $DECISION (${elapsed_ms} ms) $OUT"
+}
+hd_check "big quoted heredoc write passes through" PASS "cat > f.md <<'EOF'
+$hd_body
+EOF
+echo ok"
+hd_check "big double-quoted heredoc write passes through" PASS "cat > f.md <<\"EOF\"
+$hd_body
+EOF"
+hd_check "big <<-'EOF' heredoc with a tab-indented terminator passes through" PASS "cat > f.md <<-'EOF'
+$hd_body
+	EOF"
+hd_check "danger before a big quoted heredoc still asks (rule, not oversize)" ASK "rm -rf ~; cat > f.md <<'EOF'
+$hd_body
+EOF" "[fs-rm-recursive-broad]"
+hd_check "danger after a big quoted heredoc still asks" ASK "cat > f.md <<'EOF'
+$hd_body
+EOF
+git push -f" "[git-push-force]"
+hd_check "big UNQUOTED heredoc still counts in full (oversize ask)" ASK "cat > f.md <<EOF
+$hd_body
+EOF" "[oversize]"
+hd_check "padding after a quoted heredoc still asks oversize" ASK "cat > f.md <<'EOF'
+x
+EOF
+$(printf 'ls|%.0s' {1..250})ls" "[oversize]"
+# (one argv word is capped at 128 KB, so this payload is built from a file)
+{
+  printf "cat > f.md <<'EOF'\n"
+  head -c 450000 /dev/zero | tr '\0' y
+  printf '\nEOF\n'
+} >"$TMP/raw-big.txt"
+run_gate "$(jq -Rsc --arg cwd "$TMP/work" '{session_id: "test-session", hook_event_name: "PreToolUse", tool_name: "Bash", permission_mode: "default", cwd: $cwd, tool_input: {command: .}}' <"$TMP/raw-big.txt")"
+check "heredoc: body over the raw limit asks oversize" "$([[ "$DECISION" == ASK && "$OUT" == *"[oversize]"* ]] && echo 0 || echo 1)" "got $DECISION"
+rm -f "$TMP/raw-big.txt"
 # Padding after a danger: shfmt's JSON grows quadratically with pipeline
 # length, so a long tail must end in a fast ask, never a timed-out passthrough.
 pipeline() { # pipeline N STAGE — "STAGE|STAGE|..." N times

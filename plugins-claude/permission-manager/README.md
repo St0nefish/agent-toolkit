@@ -573,9 +573,13 @@ only whitelisted environment assignments (`LC_*`, `LANG`, `TZ`, `TERM`,
   shfmt's depth limit is answered with ask (`oversize`), never allow and
   never passthrough: shfmt's JSON is indented by nesting depth, so padding
   (`rm -rf ~;` plus a 3000-stage pipeline) would otherwise push the run past
-  the 10 s hook timeout and lose the ask. A large legitimate command (say, a
-  heredoc holding a big Markdown table) therefore gets a prompt instead of
-  the classifier.
+  the 10 s hook timeout and lose the ask. The character and `|`/`&` limits
+  do not count the body of a heredoc with a quoted delimiter (`<<'EOF'`,
+  `<<"EOF"`, `<<-'EOF'`): it is inert data, so `cat > notes.md <<'EOF'` with a
+  long Markdown table is an ordinary file write and passes through. Such a
+  command is still parsed in full (so danger rules before or after the heredoc
+  fire), and the raw text is capped at 400000 characters. An unquoted
+  delimiter, whose body expands, counts in full, so a large one asks.
 - **Syntax-tree depth limit.** jq 1.6 and Debian's jq 1.7 refuse to parse
   JSON nested deeper than about 128 objects, and shfmt nests its tree two
   levels per `|`, `&&`, `||` or `|&` stage (more for `$( )`, `{ }`, `if`,
