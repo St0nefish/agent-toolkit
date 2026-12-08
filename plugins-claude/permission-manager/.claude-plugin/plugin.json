@@ -1,6 +1,6 @@
 {
   "name": "permission-manager",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "description": "Deterministic PreToolUse gate for Bash: one shfmt parse plus one jq pass over data-driven rule tables. Allows provably read-only commands (after resolving symlinked operands and checking repo-local git config), asks on danger rules (force push, history destruction, pipe-to-shell, secret upload, persistence writes, destructive zfs/docker/kubectl/systemctl/firewall operations, also inside ssh and container exec payloads), allows git worktree remove --force as routine cleanup, allows read-only gh and tea queries, resolves literal shell variables (except in the strict tier), offers lenient/standard/strict tiers (lenient hands benign-rule asks to the auto-mode classifier), and stays silent otherwise. User, system and project rule layers (with id overrides, validation and a cached merge) extend the tables without forking.",
   "author": {
     "name": "Logan Gagne"

@@ -26,7 +26,8 @@ HERE="${BASH_SOURCE[0]%/*}"
 ENGINE="$HERE/engine.jq"
 CHECK="$HERE/check.jq"
 RULES="$HERE/rules"
-MAX_CMD_BYTES=20000
+MAX_CMD_BYTES=20000  # characters outside quoted-delimiter heredoc bodies
+MAX_RAW_BYTES=400000 # characters in all, heredoc bodies included
 MAX_AST_BYTES=8388608
 MAX_OPS=1500
 # Deepest syntax-tree nesting handed to jq. jq 1.6 and Debian's 1.7 reject JSON
@@ -887,15 +888,50 @@ split_extras() {
   done
 }
 
+# strip_quoted_heredocs TEXT — TEXT without the bodies of heredocs whose
+# delimiter is quoted (<<'EOF', <<"EOF", <<-'EOF'). Such a body is inert data, one
+# literal to the parser, so it must not count toward the size and operator limits
+# below: `cat > file <<'EOF'` with a long Markdown table is a plain file write.
+# Only those limits read the result; the full text is still parsed and classified
+# (shfmt's time limit, MAX_AST_BYTES and MAX_AST_DEPTH still ask when it is
+# padded), so a body this scan misjudges can only make a check stricter. One
+# heredoc per line is recognised; an unquoted delimiter (its body expands) and a
+# second heredoc on the same line keep counting in full.
+strip_quoted_heredocs() {
+  local line out="" delim="" dash=0 body
+  local re="<<(-?)[[:space:]]*('([A-Za-z0-9_.-]+)'|\"([A-Za-z0-9_.-]+)\")"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -n "$delim" ]]; then
+      body="$line"
+      ((dash)) && body="${body#"${body%%[!$'\t']*}"}"
+      [[ "$body" == "$delim" ]] && delim=""
+      continue
+    fi
+    out+="$line"$'\n'
+    if [[ "$line" =~ $re ]]; then
+      delim="${BASH_REMATCH[3]:-${BASH_REMATCH[4]}}"
+      [[ "${BASH_REMATCH[1]}" == - ]] && dash=1 || dash=0
+    fi
+  done <<<"$1"
+  printf '%s' "$out"
+}
+
 queue=() cands=() gits=() chdirs=() tscripts=() writes=()
 RES=()
-if ((${#CMD} > MAX_CMD_BYTES)); then
+SIZED="$CMD"
+[[ "$CMD" == *'<<'* ]] && SIZED=$(strip_quoted_heredocs "$CMD")
+# A bound on the raw text too, so heredoc bodies cannot grow without limit.
+if ((${#CMD} > MAX_RAW_BYTES)); then
+  oversize "over $MAX_RAW_BYTES characters" && emit "${RES[2]}" "${RES[3]}"
+  exit 0
+fi
+if ((${#SIZED} > MAX_CMD_BYTES)); then
   oversize "over $MAX_CMD_BYTES characters" && emit "${RES[2]}" "${RES[3]}"
   exit 0
 fi
 # Each | or & usually nests the syntax tree one level deeper (see classify):
 # skip a parse that would take seconds.
-_ops=${CMD//[^|&]/}
+_ops=${SIZED//[^|&]/}
 if ((${#_ops} > MAX_OPS)); then
   oversize "over $MAX_OPS pipe and list operators" && emit "${RES[2]}" "${RES[3]}"
   exit 0
