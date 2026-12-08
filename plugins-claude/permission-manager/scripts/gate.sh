@@ -361,8 +361,13 @@ if [[ "$HOST" == copilot ]]; then
 fi
 ((${#layer_files[@]} > 0)) && resolve_layers
 
-LITS=false # literal variable resolution (lits.jq): Copilot, or PERMISSION_MANAGER_LITERALS=1
-[[ "$HOST" == copilot || "${PERMISSION_MANAGER_LITERALS:-}" == 1 ]] && LITS=true
+# Literal variable resolution (lits.jq): on for Copilot and for the standard and
+# lenient tiers; off in the strict tier. PERMISSION_MANAGER_LITERALS=1 forces it
+# on and =0 forces it off.
+LITS=false
+[[ "$HOST" == copilot || "$TIER" != strict ]] && LITS=true
+[[ "${PERMISSION_MANAGER_LITERALS:-}" == 1 ]] && LITS=true
+[[ "${PERMISSION_MANAGER_LITERALS:-}" == 0 ]] && LITS=false
 BASE_ARGS=(-L "$HERE" --arg cmd "$CMD" --arg cwd "$HOOK_CWD" --arg home "${HOME:-/nonexistent}"
   --argjson lits "$LITS" --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
   --slurpfile paths "$RULES/paths.json" --slurpfile danger "$RULES/danger.json")

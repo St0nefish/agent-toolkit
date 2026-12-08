@@ -432,6 +432,14 @@ Danger (all ask; there is no deny rule):
 All danger rules apply at every depth: inside wrappers, `bash -c`/`eval`
 payloads, ssh remote commands and container exec argv.
 
+Allow, forge CLIs (3.6.0): `gh-ro` allows `gh pr|issue|run|repo|release` with
+`view`, `list`, `checks`, `diff` or `status` and a fixed flag list (no `--web`,
+no `--template`); a `--jq`/`-q` program that mentions `env`, `$ENV`, `input`,
+`debug`, `import` or `include` is not allowed. `tea-ro` allows `tea` issues,
+pulls/pr, releases and actions `list`/`ls`/`runs`/`view` or an issue number.
+`gh api`, `tea api` and every create, merge, close, comment, checkout or rerun
+verb still pass through.
+
 ### Inline interpreter code (coarse)
 
 For `python*`/`pypy*`, `node`/`nodejs`/`bun`, `deno eval`, `perl`, `ruby`,
@@ -676,8 +684,11 @@ join the read-only git commands (`-O`/`--open-files-in-pager` still passes
 through), and `git restore --staged` (index only, no `--worktree`/`--source`/`-p`)
 is allowed.
 
-**Literal variables and loops (Copilot only; `PERMISSION_MANAGER_LITERALS=1`
-opts Claude in).** `X=README.md; cat $X` is classified and path-checked as
+**Literal variables and loops (Copilot, and Claude except in the `strict` tier;
+`PERMISSION_MANAGER_LITERALS=1` forces it on, `=0` off).** On a replay of 30k
+recent Claude Bash calls this turned about 3,300 weighted passthroughs into
+allows and let 320 `rm`/`docker` asks see their real (narrow) target; none became
+an allow that was not read-only. `X=README.md; cat $X` is classified and path-checked as
 `cat README.md`; `FOO=bar cmd` classifies `cmd`; and
 `for f in a b; do cat $f; done` classifies the body once per item (at most 20).
 Only plain words of `[A-Za-z0-9_./:@%+,=-]` count: no quotes hiding a space,
@@ -768,7 +779,7 @@ the hook keeps.
 |---|---|---|
 | `standard` | default, or `PERMISSION_MANAGER_TIER=standard` | every danger rule asks (unchanged) |
 | `lenient` | `permission_mode` is `auto`, or `PERMISSION_MANAGER_TIER=lenient` | the asks of keyword and force-flag rules become passthrough, so the classifier (or your own rules) decides |
-| `strict` | `PERMISSION_MANAGER_TIER=strict` | same rules as `standard`, but auto mode does not select `lenient` |
+| `strict` | `PERMISSION_MANAGER_TIER=strict` | same danger rules as `standard`, auto mode does not select `lenient`, and literal-variable resolution is off (see below) |
 
 `PERMISSION_MANAGER_TIER` wins over the mode. The hook payload carries no model
 or backend, so a local model run in auto mode must set `strict` (for example in

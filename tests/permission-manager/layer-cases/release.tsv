@@ -6,7 +6,7 @@ ASK	tea release c --tag v1.0.0
 ASK	tea r create
 ASK	tea --login work releases create --tag v1
 ASK	tea -r owner/repo releases create
-PASS	tea releases ls | cat
+ALLOW	tea releases ls | cat
 ASK	gh release create v1.0.0
 ASK	gh -R owner/repo release create v1.0.0
 ASK	gh --repo=owner/repo release create v1.0.0
