@@ -1742,5 +1742,238 @@
         ]
       }
     ]
+  },
+  {
+    "id": "gh-ro",
+    "cmd": [
+      "gh"
+    ],
+    "paths": "none",
+    "args": {
+      "arg_flags": {
+        "--repo": 1,
+        "-R": 1,
+        "--json": 1,
+        "--jq": 1,
+        "-q": 1,
+        "--limit": 1,
+        "-L": 1,
+        "--state": 1,
+        "-s": 1,
+        "--label": 1,
+        "-l": 1,
+        "--author": 1,
+        "-A": 1,
+        "--search": 1,
+        "-S": 1,
+        "--branch": 1,
+        "-b": 1,
+        "--head": 1,
+        "-H": 1,
+        "--base": 1,
+        "-B": 1,
+        "--assignee": 1,
+        "-a": 1,
+        "--workflow": 1,
+        "--event": 1,
+        "-e": 1,
+        "--user": 1,
+        "-u": 1,
+        "--status": 1,
+        "--commit": 1,
+        "-c": 1,
+        "--job": 1,
+        "-j": 1,
+        "--attempt": 1,
+        "--interval": 1,
+        "-i": 1,
+        "--color": 1
+      }
+    },
+    "when": [
+      {
+        "pos": 1,
+        "in": [
+          "pr",
+          "issue",
+          "run",
+          "repo",
+          "release"
+        ]
+      },
+      {
+        "pos": 2,
+        "in": [
+          "view",
+          "list",
+          "checks",
+          "diff",
+          "status"
+        ]
+      },
+      {
+        "only": [
+          "--repo",
+          "-R",
+          "--json",
+          "--jq",
+          "-q",
+          "--limit",
+          "-L",
+          "--state",
+          "-s",
+          "--label",
+          "-l",
+          "--author",
+          "-A",
+          "--search",
+          "-S",
+          "--branch",
+          "-b",
+          "--head",
+          "-H",
+          "--base",
+          "-B",
+          "--assignee",
+          "-a",
+          "--workflow",
+          "--event",
+          "-e",
+          "--user",
+          "-u",
+          "--status",
+          "--commit",
+          "-c",
+          "--job",
+          "-j",
+          "--attempt",
+          "--interval",
+          "-i",
+          "--color",
+          "--comments",
+          "--log",
+          "--log-failed",
+          "--verbose",
+          "-v",
+          "--exit-status",
+          "--required",
+          "--fail-fast",
+          "--name-only",
+          "--patch",
+          "--draft",
+          "-d",
+          "--no-color"
+        ]
+      },
+      {
+        "not": [
+          {
+            "flag_value_re": {
+              "flags": [
+                "--jq",
+                "-q"
+              ],
+              "re": "(\\benv\\b|\\$ENV|\\binput\\b|\\binputs\\b|\\bdebug\\b|\\bimport\\b|\\binclude\\b|\\bmodulemeta\\b|\\binput_filename\\b|\\$__loc__)"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tea-ro",
+    "cmd": [
+      "tea"
+    ],
+    "paths": "none",
+    "args": {
+      "arg_flags": {
+        "--login": 1,
+        "-l": 1,
+        "--repo": 1,
+        "-r": 1,
+        "--remote": 1,
+        "-R": 1,
+        "--output": 1,
+        "-o": 1,
+        "--fields": 1,
+        "-f": 1,
+        "--limit": 1,
+        "--lm": 1,
+        "--page": 1,
+        "-p": 1,
+        "--state": 1,
+        "--labels": 1,
+        "--author": 1,
+        "-a": 1,
+        "--assignee": 1,
+        "--milestones": 1,
+        "-m": 1
+      }
+    },
+    "when": [
+      {
+        "pos": 1,
+        "in": [
+          "issues",
+          "issue",
+          "i",
+          "pulls",
+          "pull",
+          "pr",
+          "releases",
+          "release",
+          "actions"
+        ]
+      },
+      {
+        "pos": 2,
+        "re": "^([0-9]+|list|ls|runs|run|view)$"
+      },
+      {
+        "only": [
+          "--login",
+          "-l",
+          "--repo",
+          "-r",
+          "--remote",
+          "-R",
+          "--output",
+          "-o",
+          "--fields",
+          "-f",
+          "--limit",
+          "--lm",
+          "--page",
+          "-p",
+          "--state",
+          "--labels",
+          "--author",
+          "-a",
+          "--assignee",
+          "--milestones",
+          "-m",
+          "--comments"
+        ]
+      },
+      {
+        "max_pos": 3
+      },
+      {
+        "not": [
+          {
+            "min_pos": 3
+          },
+          {
+            "not": [
+              {
+                "pos": 3,
+                "re": "^([0-9]+|list|ls|view|show|get|logs|log)$"
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 ]

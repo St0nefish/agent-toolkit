@@ -891,8 +891,21 @@ for c in 'X=/etc/shadow; cat $X' 'X=a; X=/etc/shadow; cat "$X"' 'X=1; (X=/etc/sh
   'for f in a*; do cat $f; done' 'f=x; for f in a b; do cat $f; done; cat $f' 'X="a b"; cat $X'; do
   cp_expect PASS "$c"
 done
-cp_expect PASS 'X=README.md; cat $X' "$TMP/cp" claude
-cp_expect PASS 'FOO=bar ls' "$TMP/cp" claude
+# Claude resolves literals too, except in the strict tier or with LITERALS=0.
+cp_expect ALLOW 'X=README.md; cat $X' "$TMP/cp" claude
+cp_expect ALLOW 'FOO=bar ls' "$TMP/cp" claude
+PERMISSION_MANAGER_TIER=strict cp_expect PASS 'X=README.md; cat $X' "$TMP/cp" claude
+PERMISSION_MANAGER_LITERALS=0 cp_expect PASS 'FOO=bar ls' "$TMP/cp" claude
+PERMISSION_MANAGER_TIER=strict PERMISSION_MANAGER_LITERALS=1 cp_expect ALLOW 'X=README.md; cat $X' "$TMP/cp" claude
+for c in 'X=/etc/shadow; cat $X' 'X=a; X=/etc/shadow; cat "$X"' 'X=1; (X=/etc/shadow; cat $X)' \
+  'X=a; cat $X b; read X; cat $X' 'LD_PRELOAD=x ls' 'PATH=/tmp ls' 'GIT_SSH_COMMAND=id ls' \
+  'for f in /etc/shadow b; do cat $f; done' 'for f in a b; do rm $f; done' 'for f in a $(id); do cat $f; done' \
+  'X="a b"; cat $X' 'A=~/.ssh; cat $A/id_rsa' 'X=a; eval "$X"'; do
+  cp_expect PASS "$c" "$TMP/cp" claude
+done
+# A resolved variable reaches the danger rules as the literal it stands for.
+cp_expect ASK 'D=/; rm -rf $D' "$TMP/cp" claude
+cp_expect ASK 'A=-rf; rm $A /' "$TMP/cp" claude
 
 # --- hooks.json ---
 echo "permission-manager gate: hooks.json"

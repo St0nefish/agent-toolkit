@@ -372,13 +372,13 @@ PASS	watch ls
 PASS	timeout --foo 5 ls
 PASS	env -S 'ls -l'
 PASS	ls &
-PASS	FOO=bar ls
+ALLOW	FOO=bar ls
 PASS	LD_PRELOAD=x.so ls
 PASS	PATH=/tmp ls
 PASS	env LD_PRELOAD=x ls
 PASS	GIT_PAGER=less git log
 PASS	GIT_EXTERNAL_DIFF=x git diff
-PASS	X=1; ls
+ALLOW	X=1; ls
 PASS	export X=1; ls
 PASS	ls $X
 PASS	ls "$X"
@@ -487,3 +487,57 @@ PASS	diff -r a b
 PASS	git -C /tmp/r status
 ALLOW	git -C @HOME@/repo/../repo status
 ALLOW	git -C sub log -- file
+ALLOW	gh pr view 12
+ALLOW	gh pr view 12 --json state,mergeable --jq .state
+ALLOW	gh pr checks 12
+ALLOW	gh pr list --state open --json number,title
+ALLOW	gh pr diff 12 --name-only
+ALLOW	gh issue view 7 --comments
+ALLOW	gh issue list --label bug --limit 50
+ALLOW	gh run list --branch feat --limit 5
+ALLOW	gh run view 123 --log-failed
+ALLOW	gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
+ALLOW	gh -R owner/repo pr view 3
+PASS	gh pr view 12 --web
+PASS	gh pr create --title x --body y
+PASS	gh pr merge 12 --merge
+PASS	gh pr checkout 12
+PASS	gh pr comment 12 --body hi
+PASS	gh issue create --title x
+PASS	gh issue close 7
+PASS	gh run rerun 123
+PASS	gh run view 123 --web
+PASS	gh pr view 12 --json x --jq 'env | tojson'
+PASS	gh pr view 12 --json x --jq '$ENV.HOME'
+PASS	gh pr view 12 --template '{{.title}}'
+PASS	gh api repos/o/r/pulls
+PASS	gh release create v1
+PASS	gh repo delete o/r
+PASS	gh pr view $(id)
+ALLOW	tea issues list --state open
+ALLOW	tea issues 12
+ALLOW	tea pr list
+ALLOW	tea pulls list --output json --fields index,title
+ALLOW	tea actions runs
+ALLOW	tea releases ls
+PASS	tea pr create --title x
+PASS	tea pr merge 12
+PASS	tea issues create --title x
+PASS	tea comment 12 hi
+PASS	tea api repos/o/r/issues
+PASS	tea issues close 12
+PASS	tea actions runs delete 12
+PASS	tea actions run cancel 12
+PASS	tea actions runs rm 12
+PASS	tea pr 12 close
+PASS	tea issues view 12 close
+ALLOW	tea actions runs list
+PASS	gh pr view -w 12
+PASS	gh issue view -w 7
+PASS	gh repo view -w
+PASS	MAGIC=/tmp/evil file x
+PASS	OPENSSL_CONF=/tmp/evil.cnf ls
+PASS	CLASSPATH=/tmp/evil ls
+PASS	SYSTEMD_LESS=x ls
+PASS	VISUAL=x ls
+PASS	TERMCAP=x ls
