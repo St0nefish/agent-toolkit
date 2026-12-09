@@ -1,0 +1,55 @@
+# Hermes profile config for the `cooking` distribution.
+#
+# No model or provider is pinned here: choose them per deployment with
+# `hermes -p cooking model` (or `hermes -p cooking setup`).
+#
+# A profile install copies this file only once. `hermes profile update` keeps
+# the installed copy unless `--force-config` is passed.
+
+agent:
+  # The profile needs the KB, web fetch for recipe URLs, skills, memory,
+  # clarify, todo and session_search. Everything else is off. Review the result
+  # with `/tools list` after install: toolsets added by plugins are not named here.
+  disabled_toolsets:
+    - browser
+    - terminal
+    - code_execution
+    - computer_use
+    - image_gen
+    - video_gen
+    - tts
+    - file
+    - delegation
+    - cronjob
+    - connections
+    - catalog
+
+skills:
+  # The system prompt lists each skill as `name: description`, cut at 60
+  # characters by default. These skills put their trigger phrases past that.
+  index_desc_limit: 1024
+
+mcp_servers:
+  kb:
+    # Both values come from the profile's .env (see env_requires in
+    # distribution.yaml). `${VAR}` is expanded in every string of a server entry.
+    url: "${KB_MCP_URL}"
+    auth: oauth
+    oauth:
+      client_id: "${KB_OAUTH_CLIENT_ID}"
+      # If the OAuth client only allows a registered loopback redirect, add
+      # `redirect_port: <port>` here in the installed profile's config.yaml
+      # before running `hermes mcp login kb`. The port is deployment-specific, so
+      # it is not shipped.
+    # Every write-capable tool call asks for approval before it runs.
+    trust: untrusted
+    tools:
+      # Least privilege: no delete_document, no update_schema.
+      include:
+        - search
+        - get_document
+        - get_schema
+        - changes_since
+        - write_document
+      resources: false
+      prompts: false

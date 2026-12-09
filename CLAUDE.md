@@ -43,6 +43,9 @@ agent-toolkit/                              # marketplace repo
 │   ├── <plugin>/hooks/hooks.json            # Copilot-format hooks for hook plugins
 │   ├── <plugin>/skills/                     # generated real copy for 7 plugins (utils/port-copilot-skills.py)
 │   └── <plugin>/<other-dirs> -> ../../plugins-claude/<plugin>/...  # symlinked back
+├── plugins-hermes/                          # Hermes Agent profile distributions (not Claude/Copilot plugins)
+│   └── cooking/                             # `cooking` profile: SOUL.md, config.yaml, distribution.yaml, README.md
+│       └── skills/                          # add-recipe, meal-plan, whats-for-dinner generated; cart-handoff hand-written
 ├── scripts/
 │   └── install-copilot-git-worktree.sh      # user-level install/update helper for the Copilot extension
 └── utils/                                   # shared scripts (vendored into plugin scripts/)
@@ -52,6 +55,7 @@ agent-toolkit/                              # marketplace repo
     ├── detect-schema.sh                     # frontmatter schema/taxonomy discovery
     ├── skill-frontmatter.py                 # shared when_to_use -> description fold (porters)
     ├── port-copilot-skills.py               # generates plugins-copilot skills copies
+    ├── port-hermes-cooking.py               # generates the Hermes cooking profile's skills from meal-planning
     └── validate-frontmatter.sh              # frontmatter validation against schema
 ```
 
@@ -293,7 +297,7 @@ Hooks live in `.githooks/` and are tracked in git. The pre-commit hook runs `uti
 
 ### Generated trees
 
-Four trees are derived from hand-edited sources and must be regenerated, not edited:
+Five trees are derived from hand-edited sources and must be regenerated, not edited:
 
 | Tree | Source | Generator |
 |---|---|---|
@@ -301,8 +305,9 @@ Four trees are derived from hand-edited sources and must be regenerated, not edi
 | `plugins-copilot/{agentic-ide,convert-doc,elevated-edit,freecad,git-tools,image,stl-game-config}/skills/` | `plugins-claude/<p>/skills/` | `utils/port-copilot-skills.py` |
 | `plugins-opencode/session/skills/` | `plugins-claude/session/skills/` | `utils/port-session-skills.py` |
 | `skills-catalog/` | the OpenCode skills | `utils/skills-catalog.py` |
+| `plugins-hermes/cooking/skills/{add-recipe,meal-plan,whats-for-dinner}/` | `plugins-claude/meal-planning/skills/` | `utils/port-hermes-cooking.py` |
 
-Run `utils/regen-generated.sh` after editing any skill or util; it runs the four generators in dependency order (the catalog is built from the port output). `utils/regen-generated.sh --check` reports drift in all four without writing. Re-run it after your last edit, not before: a clean `validate-all.sh` earlier in the session does not cover edits made afterwards.
+Run `utils/regen-generated.sh` after editing any skill or util; it runs the five generators in dependency order (the catalog is built from the port output). `utils/regen-generated.sh --check` reports drift in all five without writing. Re-run it after your last edit, not before: a clean `validate-all.sh` earlier in the session does not cover edits made afterwards.
 
 ### Branching and commits
 
@@ -355,6 +360,19 @@ A handful of surfaces are intentionally CLI-specific:
 | `meal-planning` plugin | Claude only | Non-dev domain plugin; only development plugins are mirrored to Copilot |
 | `inbox` plugin | Claude only (for now) | Copilot mirror deferred: needs camelCase hooks and a `commands/` surface |
 | `permission-manager` plugin | Both | Same `gate.sh`; detects the host from the payload (`toolName`/`toolArgs` vs `tool_name`/`tool_input`) and emits flat `permissionDecision` output for Copilot. Copilot-only rules live in `rules.d/copilot/` |
+
+### Hermes Agent as a consumer surface
+
+`plugins-hermes/` holds Hermes profile distributions, a different format from the
+Claude and Copilot plugins: `distribution.yaml` at the root, `SOUL.md`,
+`config.yaml`, `skills/`, installed with `hermes profile install <dir>`. It has
+no `.claude-plugin/` and no marketplace entry, so the plugin validators ignore
+it; `validate-frontmatter.sh` does check its skills. The `cooking` profile ports
+three `meal-planning` skills through `utils/port-hermes-cooking.py` (overlays
+strip every store and browser instruction and fail loudly if their anchor text
+moves) and adds a hand-written `cart-handoff` skill that the port never touches.
+Hermes rejects symlinks in a distribution, so nothing under `plugins-hermes/` may
+be a symlink. Edit the Claude source, never the generated skills.
 
 ### Claude Desktop / Cowork as a consumer surface
 

@@ -1,0 +1,23 @@
+name: cooking
+version: 0.1.0
+description: "Kitchen assistant: recipe ingest, cycle planning, what's for dinner, and a cart handoff written into the plan. Facts live in a knowledge base reached over MCP; it never touches a store."
+hermes_requires: ">=0.23.4"
+author: "Logan Gagne"
+license: "AGPL-3.0"
+
+# Only these paths are installed or replaced on update; README.md and
+# .gitignore stay in the repository. config.yaml is preserved on update unless
+# `hermes profile update cooking --force-config` is used.
+distribution_owned:
+  - SOUL.md
+  - config.yaml
+  - skills
+  - distribution.yaml
+
+env_requires:
+  - name: KB_MCP_URL
+    description: "Streamable HTTP URL of the knowledge-base MCP server"
+    required: true
+  - name: KB_OAUTH_CLIENT_ID
+    description: "Pre-registered OAuth client id for the knowledge-base MCP server"
+    required: true

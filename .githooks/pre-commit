@@ -3,7 +3,8 @@
 #
 # Currently checks:
 #   - every generated tree is current: vendored utils, the opencode session
-#     port, and skills-catalog/ (run `utils/regen-generated.sh` to fix drift)
+#     port, skills-catalog/ and the Hermes cooking skills (run
+#     `utils/regen-generated.sh` to fix drift)
 #
 # Opt in once per clone:
 #   git config core.hooksPath .githooks

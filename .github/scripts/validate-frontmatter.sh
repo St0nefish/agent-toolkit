@@ -102,7 +102,7 @@ while IFS= read -r f; do
   # boolean field checks
   check_bool_field "$fm" "user-invocable" "$f"
   check_bool_field "$fm" "disable-model-invocation" "$f"
-done < <(find ./plugins-claude ./plugins-copilot -path '*/skills/*/SKILL.md' -type f 2>/dev/null | sort)
+done < <(find ./plugins-claude ./plugins-copilot ./plugins-hermes -path '*/skills/*/SKILL.md' -type f 2>/dev/null | sort)
 
 # ---------------------------------------------------------------------------
 # Summary

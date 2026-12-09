@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # check-generated-drift.sh — PreToolUse(Bash) hook: block `git commit` while a
-# generated tree (vendored utils, opencode session port, skills catalog) is
-# stale. Runs utils/regen-generated.sh --check; exit 2 blocks the call and
-# feeds the message back to Claude.
+# generated tree (vendored utils, opencode session port, skills catalog, Hermes
+# cooking profile skills) is stale. Runs utils/regen-generated.sh --check; exit 2
+# blocks the call and feeds the message back to Claude.
 #
 # This exists because .githooks/pre-commit only runs when core.hooksPath is set
 # to .githooks, and a global core.hooksPath silently disables it. A Claude Code
