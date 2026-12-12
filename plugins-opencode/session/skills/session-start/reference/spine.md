@@ -54,7 +54,7 @@ Run this once, for both doors.
    ```
 
    - **github:** `gh issue view <N> --json number,title,body,state,labels,comments`
-   - **gitea:** `tea issues <N> --output json`
+   - **gitea:** `gt issue view <N> --json number,title,body,state,labels`
 
    For anything beyond issue viewing (PR create, CI runs, state values), use the
    command map in the `git-tools:git-wait` skill rather than guessing flags.
@@ -235,7 +235,7 @@ angles that fit:
 - **Trace the data/call flow** — entry points, intermediate steps, dependencies, and
   edge cases.
 
-If an agent needs the issue tracker or repo API, tell it to use `gh` or `tea`
+If an agent needs the issue tracker or repo API, tell it to use `gh` or `gt`
 directly, per the `git-tools:git-wait` skill's command map.
 
 ## Phase 3 — Plan

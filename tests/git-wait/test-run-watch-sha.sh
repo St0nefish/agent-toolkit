@@ -12,7 +12,7 @@
 # any of them is pending, and fails if any run -- or any job inside one --
 # failed.
 #
-# Uses mock git/tea via PATH injection; the Gitea path is mocked because the
+# Uses mock git/gt via PATH injection; the Gitea path is mocked because the
 # aggregation operates on _run_list's normalized output and is platform-
 # independent.
 #
@@ -61,49 +61,39 @@ write_git_mock() {
   write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
 }
 
-# Mock tea with TWO runs sharing one head_sha, each independently configurable.
+# Mock gt with TWO runs sharing one head_sha, each independently configurable.
 #   $1/$2 run 1075 status/conclusion   $3 run 1075 job conclusion
 #   $4/$5 run 1076 status/conclusion   $6 run 1076 job conclusion
 #   $7 list order: "oldest-first" (default) or "newest-first"
 #
 # Order matters for the --branch comparison below: --branch takes .[0] of the
 # run list, so which run appears first decides what it sees.
-write_tea_mock() {
+write_gt_mock() {
   local s1="$1" c1="$2" j1="$3" s2="$4" c2="$5" j2="$6" order="${7:-oldest-first}"
   local r1 r2 runs
-  r1='{"id":1075,"status":"'"$s1"'","conclusion":"'"$c1"'","name":"CI","head_branch":"main","branch":"main","head_sha":"'"$SHA"'","event":"push","run_started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075"}'
-  r2='{"id":1076,"status":"'"$s2"'","conclusion":"'"$c2"'","name":"Release","head_branch":"main","branch":"main","head_sha":"'"$SHA"'","event":"push","run_started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}'
+  local c1n c2n
+  # Empty conclusion (run still executing) is null on the real server.
+  c1n='"'"$c1"'"'; [[ -z "$c1" ]] && c1n=null
+  c2n='"'"$c2"'"'; [[ -z "$c2" ]] && c2n=null
+  r1='{"id":1075,"status":"'"$s1"'","conclusion":'"$c1n"',"workflow":"CI","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075"}'
+  r2='{"id":1076,"status":"'"$s2"'","conclusion":'"$c2n"',"workflow":"Release","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}'
   if [[ "$order" == "newest-first" ]]; then runs="$r2,$r1"; else runs="$r1,$r2"; fi
-  cat >"$MOCK_DIR/tea" <<EOF
+  cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
-case "\$1 \$2 \$3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
-esac
-case "\$1" in
-  api)
-    case "\$2" in
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/1075/jobs)
-        echo '{"jobs":[{"id":1,"name":"build","status":"completed","conclusion":"$j1"}]}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/1076/jobs)
-        echo '{"jobs":[{"id":2,"name":"release","status":"completed","conclusion":"$j2"}]}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/1075)
-        echo '{"id":1075,"status":"$s1","conclusion":"$c1","name":"CI","head_branch":"main","head_sha":"$SHA","event":"push","run_started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075"}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/1076)
-        echo '{"id":1076,"status":"$s2","conclusion":"$c2","name":"Release","head_branch":"main","head_sha":"$SHA","event":"push","run_started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs*)
-        echo '{"workflow_runs":[$runs]}'
-        ;;
-      *) echo "unexpected tea api call: \$2" >&2; exit 1 ;;
+case "\$1 \$2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "run list") echo '[$runs]'; exit 0 ;;
+  "run view")
+    case "\$3" in
+      1075) echo '{"id":1075,"status":"$s1","conclusion":$c1n,"workflow":"CI","branch":"main","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075","jobs":[{"id":1,"name":"build","status":"completed","conclusion":"$j1","steps":[]}]}'; exit 0 ;;
+      1076) echo '{"id":1076,"status":"$s2","conclusion":$c2n,"workflow":"Release","branch":"main","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076","jobs":[{"id":2,"name":"release","status":"completed","conclusion":"$j2","steps":[]}]}'; exit 0 ;;
     esac
     ;;
-  *) echo "unexpected tea call: \$*" >&2; exit 1 ;;
 esac
+echo "unexpected gt call: \$*" >&2
+exit 1
 EOF
-  chmod +x "$MOCK_DIR/tea"
+  chmod +x "$MOCK_DIR/gt"
 }
 
 run_watch() {
@@ -114,14 +104,14 @@ run_watch() {
 echo "── run watch --sha: usage guards ──"
 
 # These assert on argument parsing, but git-wait resolves PLATFORM before it
-# ever reaches the dispatcher -- so tea must be mocked here too. Without it the
-# mock git's Gitea remote sends detection to the REAL tea on PATH, which fails
-# on a machine with no tea login and succeeds on one that happens to have a
+# ever reaches the dispatcher -- so gt must be mocked here too. Without it the
+# mock git's Gitea remote sends detection to the REAL gt on PATH, which fails
+# on a machine with no gt login and succeeds on one that happens to have a
 # login for this host. That made these three pass locally and fail in CI.
 label="neither --branch nor --sha → usage error"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch) || exit_code=$?
   if [[ "$exit_code" == "1" ]] && grep -q "requires --branch or --sha" "$MOCK_DIR/stderr"; then
@@ -134,7 +124,7 @@ fi
 label="--branch and --sha together → usage error"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --branch main --sha "$SHA") || exit_code=$?
   if [[ "$exit_code" == "1" ]] && grep -q "not both" "$MOCK_DIR/stderr"; then
@@ -149,7 +139,7 @@ fi
 label="unresolvable short --sha → usage error, not no-workflow"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha deadbee --initial-delay 0) || exit_code=$?
   if [[ "$exit_code" == "1" ]] && grep -q "full 40-character SHA" "$MOCK_DIR/stderr"; then
@@ -165,7 +155,7 @@ echo "── run watch --sha: aggregation across every run for the commit ──
 label="all runs terminal and green → pass, both runs counted"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
@@ -181,7 +171,7 @@ fi
 label="one run still in progress → does NOT report pass (times out)"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock in_progress "" success completed success success
+  write_gt_mock in_progress "" success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
   if [[ "$exit_code" == "2" ]] && echo "$output" | grep -q "^status: timeout" &&
@@ -196,7 +186,7 @@ fi
 label="newest run green but another failed → fail"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed failure failure completed success success
+  write_gt_mock completed failure failure completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
@@ -211,7 +201,7 @@ fi
 label="run-level success hiding a failed job → fail (#87, per run)"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success failure
+  write_gt_mock completed success success completed success failure
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
@@ -225,7 +215,7 @@ fi
 label="cancelled run is terminal and fails, not silently passed"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed cancelled success completed success success
+  write_gt_mock completed cancelled success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
@@ -239,7 +229,7 @@ fi
 label="no run for the commit → no-workflow, scoped to that SHA"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$OTHER_SHA" --initial-delay 0 --interval 1 --timeout 0 --idle-timeout 0 --no-run-timeout 2) || exit_code=$?
   if [[ "$exit_code" == "3" ]] && echo "$output" | grep -q "^status: no-workflow"; then
@@ -264,7 +254,7 @@ echo "── --branch vs --sha on identical data (the pinned limitation) ──"
 label="--branch sees only the newest run → reports pass while another is pending"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock in_progress "" success completed success success newest-first
+  write_gt_mock in_progress "" success completed success success newest-first
   exit_code=0
   output=$(run_watch --branch main --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
@@ -277,7 +267,7 @@ fi
 label="--sha on the SAME data refuses to pass while a run is pending"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock in_progress "" success completed success success newest-first
+  write_gt_mock in_progress "" success completed success success newest-first
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
   if [[ "$exit_code" == "2" ]] && echo "$output" | grep -q "^status: timeout" &&
@@ -294,7 +284,7 @@ echo "── patience: heartbeat alerts, no-run window, defaults ──"
 label="pending run → heartbeat alert on stderr only, stdout unchanged"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock in_progress "" success completed success success
+  write_gt_mock in_progress "" success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 3 --alert-interval 1) || exit_code=$?
   if [[ "$exit_code" == "2" ]] && grep -q "still running after .*1 run(s) pending: CI" "$MOCK_DIR/stderr" &&
@@ -308,7 +298,7 @@ fi
 label="--alert-interval 0 disables heartbeat alerts"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock in_progress "" success completed success success
+  write_gt_mock in_progress "" success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 2 --alert-interval 0) || exit_code=$?
   if [[ "$exit_code" == "2" ]] && ! grep -q "still running" "$MOCK_DIR/stderr"; then
@@ -321,7 +311,7 @@ fi
 label="--no-run-timeout: keeps waiting with stderr alerts, then no-workflow"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$OTHER_SHA" --initial-delay 0 --interval 1 --no-run-timeout 3) || exit_code=$?
   waits=$(grep -c "no runs yet for .*, still waiting (.*s of 3s)" "$MOCK_DIR/stderr" || true)
@@ -336,19 +326,19 @@ fi
 label="a run appearing inside the no-run window is picked up (no premature no-workflow)"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   # Serve an empty list for the first two polls, then the real runs.
-  mv "$MOCK_DIR/tea" "$MOCK_DIR/tea.real"
-  cat >"$MOCK_DIR/tea" <<EOF
+  mv "$MOCK_DIR/gt" "$MOCK_DIR/gt.real"
+  cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
-if [[ "\$1" == "api" && "\$2" == repos/*/actions/runs?* ]]; then
+if [[ "\$1 \$2" == "run list" ]]; then
   n=\$(cat "$MOCK_DIR/polls" 2>/dev/null || echo 0)
   echo \$((n + 1)) >"$MOCK_DIR/polls"
-  if [[ "\$n" -lt 2 ]]; then echo '{"workflow_runs":[]}'; exit 0; fi
+  if [[ "\$n" -lt 2 ]]; then echo '[]'; exit 0; fi
 fi
-exec "$MOCK_DIR/tea.real" "\$@"
+exec "$MOCK_DIR/gt.real" "\$@"
 EOF
-  chmod +x "$MOCK_DIR/tea"
+  chmod +x "$MOCK_DIR/gt"
   rm -f "$MOCK_DIR/polls"
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 10) || exit_code=$?
@@ -373,31 +363,31 @@ fi
 # ---------------------------------------------------------------------------
 echo "── run watch --sha: failed polls and settle window ──"
 
-# Wrap the base tea mock: for the first $1 runs-list polls act per $2:
+# Wrap the base gt mock: for the first $1 runs-list polls act per $2:
 #   fail -> exit 1 (API error)    one -> serve only the first run
 wrap_list_polls() {
   local n="$1" mode="$2"
-  mv "$MOCK_DIR/tea" "$MOCK_DIR/tea.real"
-  cat >"$MOCK_DIR/tea" <<EOF
+  mv "$MOCK_DIR/gt" "$MOCK_DIR/gt.real"
+  cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
-if [[ "\$1" == "api" && "\$2" == repos/*/actions/runs?* ]]; then
+if [[ "\$1 \$2" == "run list" ]]; then
   c=\$(cat "$MOCK_DIR/polls" 2>/dev/null || echo 0)
   echo \$((c + 1)) >"$MOCK_DIR/polls"
   if [[ "\$c" -lt $n ]]; then
     if [[ "$mode" == "fail" ]]; then echo "boom" >&2; exit 1; fi
-    "$MOCK_DIR/tea.real" "\$@" | jq -c '.workflow_runs |= .[0:1]'; exit 0
+    "$MOCK_DIR/gt.real" "\$@" | jq -c '.[0:1]'; exit 0
   fi
 fi
-exec "$MOCK_DIR/tea.real" "\$@"
+exec "$MOCK_DIR/gt.real" "\$@"
 EOF
-  chmod +x "$MOCK_DIR/tea"
+  chmod +x "$MOCK_DIR/gt"
   rm -f "$MOCK_DIR/polls"
 }
 
 label="failed list calls are not 'no runs': retried, then pass despite tiny --no-run-timeout"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 3 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1) || exit_code=$?
@@ -412,7 +402,7 @@ fi
 label="persistently failing list -> status: error, exit 4 after --max-poll-failures, never no-workflow"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 1000 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1 --max-poll-failures 3 --timeout 60) || exit_code=$?
@@ -427,7 +417,7 @@ fi
 label="failures below --max-poll-failures recover (counter resets on success)"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 2 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 0 --max-poll-failures 3) || exit_code=$?
@@ -441,7 +431,7 @@ fi
 label="--max-poll-failures 0 disables the cap: persistent failure ends in timeout"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 1000 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1 --max-poll-failures 0 --timeout 3) || exit_code=$?
@@ -455,7 +445,7 @@ fi
 label="--settle: chained run appearing during the window is watched, then pass with 2 runs"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 2 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 5) || exit_code=$?
@@ -471,7 +461,7 @@ fi
 label="--settle: chained run that fails after settling started -> fail"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed failure failure
+  write_gt_mock completed success success completed failure failure
   wrap_list_polls 2 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 5) || exit_code=$?
@@ -485,7 +475,7 @@ fi
 label="--settle N with no chained run: settles then passes"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   wrap_list_polls 1000 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 2) || exit_code=$?
@@ -500,7 +490,7 @@ fi
 label="--settle 0 disables settling; help documents --settle 30"
 if ! skip_filter "$label"; then
   write_git_mock
-  write_tea_mock completed success success completed success success
+  write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 0) || exit_code=$?
   if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&

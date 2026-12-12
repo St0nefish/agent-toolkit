@@ -15,7 +15,7 @@
 # several different --json projections of the same PR) and assert on the
 # resulting `pr wait` behaviour rather than a raw `auto_merge:` line.
 #
-# Uses mock gh/tea scripts via PATH manipulation.
+# Uses mock gh/gt scripts via PATH manipulation.
 #
 # Usage: bash tests/session/test-pr-auto-merge-status.sh [filter]
 
@@ -140,33 +140,33 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# Test: Gitea has no auto-merge detection — `_auto_merge_status` is never
-# consulted on that path (pr wait hardcodes auto_merge="false" for
-# PLATFORM!=github), so a Gitea PR with no CI signal must hit the idle
-# timeout exactly like GitHub with no auto-merge, never treating the
-# platform gap as false progress.
+# Test: Gitea has no auto-merge detection — gt does not expose scheduled
+# auto-merge state, so `_auto_merge_status` always reports auto_merge: false
+# there (pr wait hardcodes auto_merge="false" for PLATFORM!=github). A Gitea
+# PR with no CI signal must hit the idle timeout exactly like GitHub with no
+# auto-merge, never treating the platform gap as false progress.
 # ---------------------------------------------------------------------------
 
 label="[gitea] no auto-merge signal on this platform → idle timeout fires normally"
 if ! skip_filter "$label"; then
   write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
-  cat >"$MOCK_DIR/tea" <<'EOF'
+  cat >"$MOCK_DIR/gt" <<'EOF2'
 #!/usr/bin/env bash
-case "$1 $2 $3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
-  "pr list --output")
-    echo '[{"index":32,"title":"Test PR","body":"","state":"open","head":"test-branch","base":"main","author":"u","labels":[],"assignees":[],"mergeable":null,"created":"2024-01-01T00:00:00Z","updated":"2024-01-01T00:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/32"}]'
+case "$1 $2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "pr list")
+    echo '[{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/32"}]'
+    exit 0
+    ;;
+  "pr view")
+    echo '{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"merged_at":null,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/32"}'
     exit 0
     ;;
 esac
-case "$1:$2" in
-  api:repos/{owner}/{repo}/pulls/32)
-    echo '{"number":32,"title":"Test PR","body":"","state":"open","merged":false,"merged_at":null,"mergeable":true,"user":{"login":"u"},"head":{"ref":"test-branch"},"base":{"ref":"main"},"labels":[],"assignees":[],"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","html_url":"https://git.stonefish.tech/owner/repo/pulls/32"}'
-    ;;
-  *) echo "unexpected tea call: $*" >&2; exit 1 ;;
-esac
-EOF
-  chmod +x "$MOCK_DIR/tea"
+echo "unexpected gt call: $*" >&2
+exit 1
+EOF2
+  chmod +x "$MOCK_DIR/gt"
 
   start=$SECONDS
   exit_code=0
@@ -177,8 +177,9 @@ EOF
   got_reason=$(echo "$output" | grep '^reason:' | head -1 | sed 's/^reason: *//')
 
   # Restore the GitHub git mock for any suites that might run after this file.
+  # The default gt login stub is re-created by write_mock_git once ours is gone.
+  rm -f "$MOCK_DIR/gt"
   write_mock_git "$MOCK_DIR" "https://github.com/test/repo.git"
-  rm -f "$MOCK_DIR/tea"
 
   if [[ "$got_status" == "timeout" && "$exit_code" == "2" && "$got_reason" == *"no progress"* && "$duration" -lt 20 ]]; then
     printf "  \033[32m✓\033[0m %s (reason='%s', %ss)\n" "$label" "$got_reason" "$duration"

@@ -22,6 +22,7 @@
     "/etc/sudoers",
     "/etc/ssh/ssh_host_",
     "~/.config/tea",
+    "~/.config/gitea-cli",
     "~/.config/rclone",
     "~/.bash_history",
     "~/.zsh_history",

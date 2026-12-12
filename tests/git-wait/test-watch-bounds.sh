@@ -3,7 +3,7 @@
 #
 # Covers: the --timeout ceiling on the no-run path, and the
 # `run watch --branch` PR path (failed `gh pr view`, no checks registered).
-# Tiny intervals; mock git/gh/tea via PATH injection.
+# Tiny intervals; mock git/gh/gt via PATH injection.
 #
 # Usage: bash tests/git-wait/test-watch-bounds.sh [filter]
 
@@ -44,24 +44,23 @@ gw() {
 
 echo "── --timeout ceiling on no-run paths ──"
 
-write_empty_tea() {
+write_empty_gt() {
   write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
-  cat >"$MOCK_DIR/tea" <<'EOS'
+  cat >"$MOCK_DIR/gt" <<'EOS'
 #!/usr/bin/env bash
-case "$1 $2 $3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
+case "$1 $2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "run list") echo '[]'; exit 0 ;;
 esac
-case "$1" in
-  api) echo '{"workflow_runs":[]}' ;;
-  *) echo '[]' ;;
-esac
+echo "unexpected gt call: $*" >&2
+exit 1
 EOS
-  chmod +x "$MOCK_DIR/tea"
+  chmod +x "$MOCK_DIR/gt"
 }
 
 label="--sha: no runs + --timeout 1 reports timeout, not a full --no-run-timeout"
 if ! skip_filter "$label"; then
-  write_empty_tea
+  write_empty_gt
   gw run watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 1 --no-run-timeout 60
   if [[ "$CODE" == "2" && "$OUT" == *"status: timeout"* && "$DUR" -lt 20 ]]; then
     pass "$label"
@@ -72,7 +71,7 @@ fi
 
 label="--branch: no runs + --timeout 1 reports timeout"
 if ! skip_filter "$label"; then
-  write_empty_tea
+  write_empty_gt
   gw run watch --branch feat --initial-delay 0 --interval 1 --timeout 1 --no-run-timeout 60
   if [[ "$CODE" == "2" && "$OUT" == *"status: timeout"* && "$DUR" -lt 20 ]]; then
     pass "$label"
@@ -128,7 +127,7 @@ echo "── flag contracts ──"
 
 label="--settle with --branch is a usage error (exit 1)"
 if ! skip_filter "$label"; then
-  write_empty_tea
+  write_empty_gt
   gw run watch --branch feat --settle 30
   if [[ "$CODE" == "1" && "$(cat "$MOCK_DIR/stderr")" == *"--settle requires --sha"* ]]; then
     pass "$label"

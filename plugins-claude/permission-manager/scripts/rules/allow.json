@@ -23,9 +23,7 @@
     ],
     "when": [
       {
-        "no": [
-          "--files0-from"
-        ]
+        "no": ["--files0-from"]
       }
     ]
   },
@@ -61,10 +59,7 @@
   },
   {
     "id": "ro-test",
-    "cmd": [
-      "test",
-      "["
-    ],
+    "cmd": ["test", "["],
     "paths": "none",
     "when": [
       {
@@ -78,91 +73,59 @@
   },
   {
     "id": "ro-printf",
-    "cmd": [
-      "printf"
-    ],
+    "cmd": ["printf"],
     "paths": "none",
     "when": [
       {
-        "no": [
-          "-v"
-        ]
+        "no": ["-v"]
       }
     ]
   },
   {
     "id": "ro-file",
-    "cmd": [
-      "file"
-    ],
+    "cmd": ["file"],
     "when": [
       {
-        "no": [
-          "-C",
-          "--compile",
-          "-f",
-          "--files-from"
-        ]
+        "no": ["-C", "--compile", "-f", "--files-from"]
       }
     ]
   },
   {
     "id": "ro-date",
-    "cmd": [
-      "date"
-    ],
+    "cmd": ["date"],
     "paths": "none",
     "when": [
       {
-        "no": [
-          "-s",
-          "--set",
-          "-f",
-          "--file"
-        ]
+        "no": ["-s", "--set", "-f", "--file"]
       }
     ]
   },
   {
     "id": "ro-hostname",
-    "cmd": [
-      "hostname"
-    ],
+    "cmd": ["hostname"],
     "paths": "none",
     "when": [
       {
         "max_pos": 0
       },
       {
-        "no": [
-          "-F",
-          "--file",
-          "-b",
-          "--boot"
-        ]
+        "no": ["-F", "--file", "-b", "--boot"]
       }
     ]
   },
   {
     "id": "ro-command-v",
-    "cmd": [
-      "command"
-    ],
+    "cmd": ["command"],
     "paths": "none",
     "when": [
       {
-        "has": [
-          "-v",
-          "-V"
-        ]
+        "has": ["-v", "-V"]
       }
     ]
   },
   {
     "id": "ro-sort",
-    "cmd": [
-      "sort"
-    ],
+    "cmd": ["sort"],
     "args": {
       "arg_flags": {
         "-k": 1,
@@ -179,20 +142,13 @@
     },
     "when": [
       {
-        "no": [
-          "-o",
-          "--output",
-          "--compress-program",
-          "--files0-from"
-        ]
+        "no": ["-o", "--output", "--compress-program", "--files0-from"]
       }
     ]
   },
   {
     "id": "ro-uniq",
-    "cmd": [
-      "uniq"
-    ],
+    "cmd": ["uniq"],
     "args": {
       "arg_flags": {
         "-f": 1,
@@ -211,11 +167,7 @@
   },
   {
     "id": "ro-grep",
-    "cmd": [
-      "grep",
-      "egrep",
-      "fgrep"
-    ],
+    "cmd": ["grep", "egrep", "fgrep"],
     "args": {
       "arg_flags": {
         "-e": 1,
@@ -244,21 +196,10 @@
     },
     "pattern": {
       "pos": 1,
-      "flags": [
-        "-e",
-        "--regexp"
-      ],
-      "file_flags": [
-        "-f",
-        "--file"
-      ]
+      "flags": ["-e", "--regexp"],
+      "file_flags": ["-f", "--file"]
     },
-    "recursive_flags": [
-      "-r",
-      "-R",
-      "--recursive",
-      "--dereference-recursive"
-    ],
+    "recursive_flags": ["-r", "-R", "--recursive", "--dereference-recursive"],
     "recursive_values": [
       {
         "flag": "-d",
@@ -271,18 +212,13 @@
     ],
     "when": [
       {
-        "no": [
-          "-R",
-          "--dereference-recursive"
-        ]
+        "no": ["-R", "--dereference-recursive"]
       }
     ]
   },
   {
     "id": "ro-rg",
-    "cmd": [
-      "rg"
-    ],
+    "cmd": ["rg"],
     "args": {
       "arg_flags": {
         "-e": 1,
@@ -331,39 +267,22 @@
     },
     "pattern": {
       "pos": 1,
-      "flags": [
-        "-e",
-        "--regexp"
-      ],
-      "file_flags": [
-        "-f",
-        "--file"
-      ]
+      "flags": ["-e", "--regexp"],
+      "file_flags": ["-f", "--file"]
     },
     "recursive": "always",
     "when": [
       {
-        "no": [
-          "--pre",
-          "--pre-glob",
-          "--hostname-bin",
-          "--search-zip",
-          "-z"
-        ]
+        "no": ["--pre", "--pre-glob", "--hostname-bin", "--search-zip", "-z"]
       },
       {
-        "no": [
-          "-L",
-          "--follow"
-        ]
+        "no": ["-L", "--follow"]
       }
     ]
   },
   {
     "id": "ro-jq",
-    "cmd": [
-      "jq"
-    ],
+    "cmd": ["jq"],
     "args": {
       "arg_flags": {
         "--arg": 2,
@@ -379,10 +298,7 @@
     },
     "when": [
       {
-        "no": [
-          "-f",
-          "--from-file"
-        ]
+        "no": ["-f", "--from-file"]
       },
       {
         "pattern_not_re": "(\\benv\\b|\\bENV\\b|__prog|\\bimport\\b|\\binclude\\b|\\bmodulemeta\\b|\\binput_filename\\b)"
@@ -429,9 +345,7 @@
   },
   {
     "id": "ro-yq",
-    "cmd": [
-      "yq"
-    ],
+    "cmd": ["yq"],
     "args": {
       "arg_flags": {
         "-o": 1,
@@ -462,9 +376,7 @@
   },
   {
     "id": "ro-sed",
-    "cmd": [
-      "sed"
-    ],
+    "cmd": ["sed"],
     "args": {
       "arg_flags": {
         "-e": 1,
@@ -475,14 +387,8 @@
     },
     "pattern": {
       "pos": 1,
-      "flags": [
-        "-e",
-        "--expression"
-      ],
-      "file_flags": [
-        "-f",
-        "--file"
-      ]
+      "flags": ["-e", "--expression"],
+      "file_flags": ["-f", "--file"]
     },
     "when": [
       {
@@ -515,9 +421,7 @@
   },
   {
     "id": "ro-find",
-    "cmd": [
-      "find"
-    ],
+    "cmd": ["find"],
     "paths": "find",
     "args": {
       "short_combine": false
@@ -527,10 +431,7 @@
         "only_re": "^-(H|P|D|O[0-9]*|d|depth|maxdepth|mindepth|mount|xdev|noleaf|ignore_readdir_race|noignore_readdir_race|daystart|regextype|warn|nowarn|amin|anewer|atime|cmin|cnewer|ctime|empty|executable|false|true|fstype|gid|group|ilname|iname|inum|ipath|iregex|iwholename|links|lname|mmin|mtime|name|newer|newer[aBcmt][aBcmt]|nogroup|nouser|path|perm|readable|regex|samefile|size|type|uid|used|user|wholename|writable|xtype|context|print|print0|printf|ls|prune|quit|not|a|and|o|or|exclude|hidden|nohidden|s|x|E|X|unique|color|nocolor|[0-9]+[a-zA-Z]?)$"
       },
       {
-        "no": [
-          "-L",
-          "-follow"
-        ]
+        "no": ["-L", "-follow"]
       },
       {
         "not": [
@@ -543,9 +444,7 @@
   },
   {
     "id": "git-ro",
-    "cmd": [
-      "git"
-    ],
+    "cmd": ["git"],
     "sub": [
       "status",
       "log",
@@ -576,18 +475,11 @@
   },
   {
     "id": "git-restore-staged",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "restore"
-    ],
+    "cmd": ["git"],
+    "sub": ["restore"],
     "when": [
       {
-        "has": [
-          "--staged",
-          "-S"
-        ]
+        "has": ["--staged", "-S"]
       },
       {
         "no": [
@@ -605,12 +497,8 @@
   },
   {
     "id": "git-ls-remote",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "ls-remote"
-    ],
+    "cmd": ["git"],
+    "sub": ["ls-remote"],
     "when": [
       {
         "only": [
@@ -636,12 +524,8 @@
   },
   {
     "id": "git-branch-list",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "branch"
-    ],
+    "cmd": ["git"],
+    "sub": ["branch"],
     "when": [
       {
         "only": [
@@ -681,12 +565,8 @@
   },
   {
     "id": "git-branch-list-pattern",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "branch"
-    ],
+    "cmd": ["git"],
+    "sub": ["branch"],
     "when": [
       {
         "only": [
@@ -717,21 +597,14 @@
         ]
       },
       {
-        "has": [
-          "-l",
-          "--list"
-        ]
+        "has": ["-l", "--list"]
       }
     ]
   },
   {
     "id": "git-tag-list",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "tag"
-    ],
+    "cmd": ["git"],
+    "sub": ["tag"],
     "when": [
       {
         "only": [
@@ -758,12 +631,8 @@
   },
   {
     "id": "git-tag-list-pattern",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "tag"
-    ],
+    "cmd": ["git"],
+    "sub": ["tag"],
     "when": [
       {
         "only": [
@@ -784,27 +653,17 @@
         ]
       },
       {
-        "has": [
-          "-l",
-          "--list"
-        ]
+        "has": ["-l", "--list"]
       }
     ]
   },
   {
     "id": "git-remote-list",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "remote"
-    ],
+    "cmd": ["git"],
+    "sub": ["remote"],
     "when": [
       {
-        "only": [
-          "-v",
-          "--verbose"
-        ]
+        "only": ["-v", "--verbose"]
       },
       {
         "max_pos": 0
@@ -813,24 +672,15 @@
   },
   {
     "id": "git-remote-get-url",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "remote"
-    ],
+    "cmd": ["git"],
+    "sub": ["remote"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "get-url"
-        ]
+        "in": ["get-url"]
       },
       {
-        "only": [
-          "--push",
-          "--all"
-        ]
+        "only": ["--push", "--all"]
       },
       {
         "max_pos": 2
@@ -845,23 +695,15 @@
   },
   {
     "id": "git-remote-show",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "remote"
-    ],
+    "cmd": ["git"],
+    "sub": ["remote"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "show"
-        ]
+        "in": ["show"]
       },
       {
-        "only": [
-          "-n"
-        ]
+        "only": ["-n"]
       },
       {
         "lead_only": {
@@ -873,12 +715,8 @@
   },
   {
     "id": "git-config-read",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "config"
-    ],
+    "cmd": ["git"],
+    "sub": ["config"],
     "when": [
       {
         "has": [
@@ -925,19 +763,12 @@
   },
   {
     "id": "git-config-get",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "config"
-    ],
+    "cmd": ["git"],
+    "sub": ["config"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "get",
-          "list"
-        ]
+        "in": ["get", "list"]
       },
       {
         "only": [
@@ -972,27 +803,15 @@
   },
   {
     "id": "git-worktree-list",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "worktree"
-    ],
+    "cmd": ["git"],
+    "sub": ["worktree"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "list"
-        ]
+        "in": ["list"]
       },
       {
-        "only": [
-          "--porcelain",
-          "-v",
-          "--verbose",
-          "-z",
-          "--expire"
-        ]
+        "only": ["--porcelain", "-v", "--verbose", "-z", "--expire"]
       },
       {
         "lead_only": {
@@ -1004,30 +823,18 @@
   },
   {
     "id": "git-worktree-remove",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "worktree"
-    ],
+    "cmd": ["git"],
+    "sub": ["worktree"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "remove"
-        ]
+        "in": ["remove"]
       },
       {
-        "only": [
-          "-f",
-          "--force"
-        ]
+        "only": ["-f", "--force"]
       },
       {
-        "has": [
-          "-f",
-          "--force"
-        ]
+        "has": ["-f", "--force"]
       },
       {
         "min_pos": 2
@@ -1045,26 +852,15 @@
   },
   {
     "id": "git-stash-list",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "stash"
-    ],
+    "cmd": ["git"],
+    "sub": ["stash"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "list",
-          "show"
-        ]
+        "in": ["list", "show"]
       },
       {
-        "no": [
-          "--output",
-          "--ext-diff",
-          "-O"
-        ]
+        "no": ["--output", "--ext-diff", "-O"]
       },
       {
         "lead_only": {
@@ -1076,46 +872,28 @@
   },
   {
     "id": "git-reflog-show",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "reflog"
-    ],
+    "cmd": ["git"],
+    "sub": ["reflog"],
     "when": [
       {
         "max_pos": 0
       },
       {
-        "no": [
-          "--output",
-          "--ext-diff",
-          "-O"
-        ]
+        "no": ["--output", "--ext-diff", "-O"]
       }
     ]
   },
   {
     "id": "git-reflog-show-explicit",
-    "cmd": [
-      "git"
-    ],
-    "sub": [
-      "reflog"
-    ],
+    "cmd": ["git"],
+    "sub": ["reflog"],
     "when": [
       {
         "pos": 1,
-        "in": [
-          "show"
-        ]
+        "in": ["show"]
       },
       {
-        "no": [
-          "--output",
-          "--ext-diff",
-          "-O"
-        ]
+        "no": ["--output", "--ext-diff", "-O"]
       },
       {
         "lead_only": {
@@ -1127,9 +905,7 @@
   },
   {
     "id": "docker-ro",
-    "cmd": [
-      "docker"
-    ],
+    "cmd": ["docker"],
     "args": {
       "arg_flags": {
         "--context": 1,
@@ -1147,34 +923,19 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "ps",
-          "images",
-          "logs",
-          "version",
-          "info"
-        ]
+        "in": ["ps", "images", "logs", "version", "info"]
       },
       {
         "lead_only": {
           "before": 1,
-          "flags": [
-            "--context",
-            "-c",
-            "-l",
-            "--log-level",
-            "-D",
-            "--debug"
-          ]
+          "flags": ["--context", "-c", "-l", "--log-level", "-D", "--debug"]
         }
       }
     ]
   },
   {
     "id": "docker-stats",
-    "cmd": [
-      "docker"
-    ],
+    "cmd": ["docker"],
     "args": {
       "arg_flags": {
         "--context": 1,
@@ -1190,35 +951,22 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "stats"
-        ]
+        "in": ["stats"]
       },
       {
-        "has": [
-          "--no-stream"
-        ]
+        "has": ["--no-stream"]
       },
       {
         "lead_only": {
           "before": 1,
-          "flags": [
-            "--context",
-            "-c",
-            "-l",
-            "--log-level",
-            "-D",
-            "--debug"
-          ]
+          "flags": ["--context", "-c", "-l", "--log-level", "-D", "--debug"]
         }
       }
     ]
   },
   {
     "id": "docker-compose-ro",
-    "cmd": [
-      "docker"
-    ],
+    "cmd": ["docker"],
     "args": {
       "arg_flags": {
         "--context": 1,
@@ -1243,22 +991,14 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "compose"
-        ]
+        "in": ["compose"]
       },
       {
         "pos": 2,
-        "in": [
-          "ps",
-          "logs"
-        ]
+        "in": ["ps", "logs"]
       },
       {
-        "no": [
-          "-o",
-          "--output"
-        ]
+        "no": ["-o", "--output"]
       },
       {
         "lead_only": {
@@ -1290,9 +1030,7 @@
   },
   {
     "id": "systemctl-ro",
-    "cmd": [
-      "systemctl"
-    ],
+    "cmd": ["systemctl"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1367,9 +1105,7 @@
   },
   {
     "id": "journalctl-ro",
-    "cmd": [
-      "journalctl"
-    ],
+    "cmd": ["journalctl"],
     "when": [
       {
         "no": [
@@ -1391,9 +1127,7 @@
   },
   {
     "id": "top-batch",
-    "cmd": [
-      "top"
-    ],
+    "cmd": ["top"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1410,14 +1144,10 @@
     },
     "when": [
       {
-        "has": [
-          "-b"
-        ]
+        "has": ["-b"]
       },
       {
-        "has": [
-          "-n"
-        ]
+        "has": ["-n"]
       },
       {
         "only": [
@@ -1442,9 +1172,7 @@
   },
   {
     "id": "ip-show",
-    "cmd": [
-      "ip"
-    ],
+    "cmd": ["ip"],
     "paths": "none",
     "args": {
       "short_combine": false
@@ -1502,21 +1230,13 @@
       },
       {
         "pos": 2,
-        "in_or_absent": [
-          "show",
-          "list",
-          "ls",
-          "lst",
-          "sh"
-        ]
+        "in_or_absent": ["show", "list", "ls", "lst", "sh"]
       }
     ]
   },
   {
     "id": "ip-route-get",
-    "cmd": [
-      "ip"
-    ],
+    "cmd": ["ip"],
     "paths": "none",
     "args": {
       "short_combine": false
@@ -1542,25 +1262,17 @@
       },
       {
         "pos": 1,
-        "in": [
-          "route",
-          "r",
-          "ro"
-        ]
+        "in": ["route", "r", "ro"]
       },
       {
         "pos": 2,
-        "in": [
-          "get"
-        ]
+        "in": ["get"]
       }
     ]
   },
   {
     "id": "ss-ro",
-    "cmd": [
-      "ss"
-    ],
+    "cmd": ["ss"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1577,20 +1289,13 @@
     },
     "when": [
       {
-        "no": [
-          "-K",
-          "--kill",
-          "-D",
-          "--diag"
-        ]
+        "no": ["-K", "--kill", "-D", "--diag"]
       }
     ]
   },
   {
     "id": "ping-count",
-    "cmd": [
-      "ping"
-    ],
+    "cmd": ["ping"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1610,30 +1315,20 @@
     },
     "when": [
       {
-        "has": [
-          "-c"
-        ]
+        "has": ["-c"]
       },
       {
-        "no": [
-          "-f"
-        ]
+        "no": ["-f"]
       }
     ]
   },
   {
     "id": "dns-lookup",
-    "cmd": [
-      "dig",
-      "nslookup",
-      "host"
-    ]
+    "cmd": ["dig", "nslookup", "host"]
   },
   {
     "id": "zfs-ro",
-    "cmd": [
-      "zfs"
-    ],
+    "cmd": ["zfs"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1647,10 +1342,7 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "list",
-          "get"
-        ]
+        "in": ["list", "get"]
       },
       {
         "lead_only": {
@@ -1662,9 +1354,7 @@
   },
   {
     "id": "zpool-ro",
-    "cmd": [
-      "zpool"
-    ],
+    "cmd": ["zpool"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1675,11 +1365,7 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "list",
-          "get",
-          "status"
-        ]
+        "in": ["list", "get", "status"]
       },
       {
         "lead_only": {
@@ -1688,17 +1374,13 @@
         }
       },
       {
-        "no": [
-          "-c"
-        ]
+        "no": ["-c"]
       }
     ]
   },
   {
     "id": "printenv-name",
-    "cmd": [
-      "printenv"
-    ],
+    "cmd": ["printenv"],
     "paths": "none",
     "when": [
       {
@@ -1711,27 +1393,17 @@
   },
   {
     "id": "ro-diff",
-    "cmd": [
-      "diff"
-    ],
-    "recursive_flags": [
-      "-r",
-      "--recursive"
-    ],
+    "cmd": ["diff"],
+    "recursive_flags": ["-r", "--recursive"],
     "when": [
       {
-        "no": [
-          "-r",
-          "--recursive"
-        ]
+        "no": ["-r", "--recursive"]
       }
     ]
   },
   {
     "id": "ro-ps",
-    "cmd": [
-      "ps"
-    ],
+    "cmd": ["ps"],
     "paths": "none",
     "when": [
       {
@@ -1745,9 +1417,7 @@
   },
   {
     "id": "gh-ro",
-    "cmd": [
-      "gh"
-    ],
+    "cmd": ["gh"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1793,23 +1463,11 @@
     "when": [
       {
         "pos": 1,
-        "in": [
-          "pr",
-          "issue",
-          "run",
-          "repo",
-          "release"
-        ]
+        "in": ["pr", "issue", "run", "repo", "release"]
       },
       {
         "pos": 2,
-        "in": [
-          "view",
-          "list",
-          "checks",
-          "diff",
-          "status"
-        ]
+        "in": ["view", "list", "checks", "diff", "status"]
       },
       {
         "only": [
@@ -1869,10 +1527,7 @@
         "not": [
           {
             "flag_value_re": {
-              "flags": [
-                "--jq",
-                "-q"
-              ],
+              "flags": ["--jq", "-q"],
               "re": "(\\benv\\b|\\$ENV|\\binput\\b|\\binputs\\b|\\bdebug\\b|\\bimport\\b|\\binclude\\b|\\bmodulemeta\\b|\\binput_filename\\b|\\$__loc__)"
             }
           }
@@ -1882,9 +1537,7 @@
   },
   {
     "id": "tea-ro",
-    "cmd": [
-      "tea"
-    ],
+    "cmd": ["tea"],
     "paths": "none",
     "args": {
       "arg_flags": {
@@ -1971,6 +1624,146 @@
                 "re": "^([0-9]+|list|ls|view|show|get|logs|log)$"
               }
             ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gt-ro",
+    "cmd": ["gt"],
+    "paths": "none",
+    "args": {
+      "arg_flags": {
+        "--repo": 1,
+        "-R": 1,
+        "--remote": 1,
+        "--host": 1,
+        "--json": 1,
+        "--jq": 1,
+        "-q": 1,
+        "--csv": 1,
+        "--limit": 1,
+        "-L": 1,
+        "--page": 1,
+        "--state": 1,
+        "--status": 1,
+        "-s": 1,
+        "--label": 1,
+        "-l": 1,
+        "--author": 1,
+        "-A": 1,
+        "--assignee": 1,
+        "-a": 1,
+        "--head": 1,
+        "-H": 1,
+        "--base": 1,
+        "-B": 1,
+        "--branch": 1,
+        "--commit": 1,
+        "--workflow": 1,
+        "--event": 1,
+        "-e": 1,
+        "--actor": 1,
+        "-u": 1,
+        "--search": 1,
+        "-S": 1,
+        "--since": 1,
+        "--until": 1,
+        "--kind": 1,
+        "--job": 1,
+        "-j": 1,
+        "--tail": 1,
+        "--path": 1,
+        "--exclude": 1,
+        "--color": 1
+      }
+    },
+    "when": [
+      {
+        "pos": 1,
+        "in": ["pr", "issue", "run", "repo", "release", "workflow"]
+      },
+      {
+        "lead_only": {
+          "before": 2,
+          "flags": ["--repo", "-R", "--remote", "--host"]
+        }
+      },
+      {
+        "pos": 2,
+        "in": [
+          "list",
+          "ls",
+          "view",
+          "diff",
+          "checks",
+          "status",
+          "timeline",
+          "jobs",
+          "logs"
+        ]
+      },
+      {
+        "only": [
+          "--repo",
+          "-R",
+          "--remote",
+          "--host",
+          "--json",
+          "--jq",
+          "-q",
+          "--csv",
+          "--limit",
+          "-L",
+          "--page",
+          "--state",
+          "--status",
+          "-s",
+          "--label",
+          "-l",
+          "--author",
+          "-A",
+          "--assignee",
+          "-a",
+          "--head",
+          "-H",
+          "--base",
+          "-B",
+          "--branch",
+          "--commit",
+          "--workflow",
+          "--event",
+          "-e",
+          "--actor",
+          "-u",
+          "--search",
+          "-S",
+          "--since",
+          "--until",
+          "--kind",
+          "--job",
+          "-j",
+          "--tail",
+          "--path",
+          "--exclude",
+          "--color",
+          "--comments",
+          "--failed",
+          "--timestamps",
+          "--required",
+          "--name-only",
+          "--name-status",
+          "--stat"
+        ]
+      },
+      {
+        "not": [
+          {
+            "flag_value_re": {
+              "flags": ["--jq", "-q"],
+              "re": "(\\benv\\b|\\$ENV|\\binput\\b|\\binputs\\b|\\bdebug\\b|\\bimport\\b|\\binclude\\b|\\bmodulemeta\\b|\\binput_filename\\b|\\$__loc__)"
+            }
           }
         ]
       }

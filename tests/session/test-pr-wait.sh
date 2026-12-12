@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-wait.sh — Test harness for git-wait pr wait.
-# Uses mock gh/tea scripts via PATH manipulation to test polling logic.
+# Uses mock gh/gt scripts via PATH manipulation to test polling logic.
 #
 # Usage: bash tests/session/test-pr-wait.sh [filter]
 
@@ -105,7 +105,7 @@ run_test "closed" "0" "PR closed without merge → status: closed, exit 0"
 # For Gitea, merged comes from the raw .merged field. Here we test the
 # normalized merged=true path by having state=CLOSED in GH output — but
 # since GH derives merged from state=="merged", we need a separate approach.
-# Instead, test the Gitea path: mock tea and use a gitea remote.
+# Instead, test the Gitea path: mock gt and use a gitea remote.
 # ---------------------------------------------------------------------------
 
 # For simplicity, test merged detection via GitHub state=MERGED (already

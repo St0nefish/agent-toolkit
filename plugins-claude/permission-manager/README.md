@@ -437,8 +437,15 @@ Allow, forge CLIs (3.6.0): `gh-ro` allows `gh pr|issue|run|repo|release` with
 no `--template`); a `--jq`/`-q` program that mentions `env`, `$ENV`, `input`,
 `debug`, `import` or `include` is not allowed. `tea-ro` allows `tea` issues,
 pulls/pr, releases and actions `list`/`ls`/`runs`/`view` or an issue number.
-`gh api`, `tea api` and every create, merge, close, comment, checkout or rerun
-verb still pass through.
+`gt-ro` allows `gt pr|issue|run|repo|release|workflow` with `list`, `ls`,
+`view`, `diff`, `checks`, `status`, `timeline`, `jobs` or `logs` and a fixed
+flag list (no `--web`, `--watch`, `--template`, `--yes`, `--sudo`, `--user`,
+`--cwd`, or the file-writing `--output`/`--dir` of `gt run logs`), with the same
+`--jq`/`-q` restriction as `gh-ro`.
+`gh api`, `tea api`, `gt api` and every create, merge, close, comment, checkout
+or rerun verb still pass through. `~/.config/gitea-cli` (gt's config and, with
+`--credential-store file`, its credentials) is a protected path like
+`~/.config/tea`.
 
 ### Inline interpreter code (coarse)
 

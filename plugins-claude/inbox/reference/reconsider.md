@@ -16,7 +16,7 @@ tracker command prefix from the SessionStart context.
    with no report.
 
 2. Check each item against the conversation so far and the live state. Look it up
-   rather than recalling it: `git log`, `git status`, `gh` (or `tea`), or reading the
+   rather than recalling it: `git log`, `git status`, `gh` (or `gt`), or reading the
    file the item names.
 
 3. Act on what you find, by kind:

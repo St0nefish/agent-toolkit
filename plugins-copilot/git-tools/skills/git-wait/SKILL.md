@@ -3,10 +3,10 @@ user-invocable: false
 name: git-wait
 description: >-
   Detect whether a repo is on GitHub or Gitea, block until a PR merges or a CI
-  run finishes (by branch or by merge SHA), and look up the verified gh-vs-tea
+  run finishes (by branch or by merge SHA), and look up the verified gh-vs-gt
   command map. Use before waiting on any PR or CI run instead of a hand-rolled
-  poll loop, when choosing between gh and tea, or before using a tea/gh flag you
-  have not verified. Call gh/tea directly for everything else; for the full
+  poll loop, when choosing between gh and gt, or before using a gt/gh flag you
+  have not verified. Call gh/gt directly for everything else; for the full
   commit-to-merge flow use ship.
 allowed-tools: Bash
 ---
@@ -15,16 +15,20 @@ allowed-tools: Bash
 
 `git-wait` is **not** a CLI wrapper. It replaced `git-cli`, which was deleted.
 For every GitHub/Gitea operation — listing, creating, commenting, merging,
-closing, viewing logs, raw API calls — invoke `gh` or `tea` **directly**.
+closing, viewing logs, raw API calls — invoke `gh` (GitHub) or `gt` (the
+official Gitea CLI) **directly**. `gt` is deliberately close to `gh`: same
+`--json`/`--jq`/`--template` output, same `pr`/`issue`/`run` nouns, same `-R`.
 `git-wait` exists only for two things neither CLI gives you on its own:
 
-1. **Platform detection** — matching the git remote hostname against
-   configured `tea` logins, so a caller knows whether to reach for `gh` or
-   `tea`.
+1. **Platform detection** — matching the git remote hostname against the
+   instances `gt` is logged in to (`gt auth status`), so a caller knows
+   whether to reach for `gh` or `gt`. `gt` only talks to Gitea, so the split
+   stays.
 2. **Blocking waits** — `pr wait` blocks until a PR reaches a terminal state,
    and `run watch` blocks until CI finishes, both with a progress-aware idle
-   timeout. Neither `gh` nor `tea` has an equivalent that covers both
-   platforms.
+   timeout. `gh pr checks --watch` / `gt pr checks --watch` wait on checks
+   only, and `gh run watch` / `gt run watch` follow one run id; neither waits
+   for a merge or covers every run one commit triggered.
 
 **Never hand-roll a polling loop** (`until gh pr view ... | grep MERGED; do
 sleep ...; done`) — use `git-wait pr wait` / `git-wait run watch` instead.
@@ -125,35 +129,45 @@ directory — use it instead of `cd`:
 bash ${CLAUDE_PLUGIN_ROOT}/scripts/git-wait -C /path/to/other-repo run watch --branch NAME
 ```
 
-Only `git-wait` honors `-C`; direct `gh`/`tea` calls against another repo still
-need their own `-R OWNER/REPO` / `--repo` flag.
+Only `git-wait` honors `-C`; direct `gh`/`gt` calls against another repo still
+need their own `-R OWNER/REPO` flag (`gt` also accepts `--cwd DIR`).
 
-## gh vs. tea command map
+## gh vs. gt command map
 
-Verified against `gh` 2.100.0 and `tea` 0.15.1. Don't guess beyond this
-table — if you need a flag that isn't listed, run `gh <cmd> --help` or
-`tea <cmd> --help` yourself and confirm before using it.
+Verified against `gh` 2.100.0 and `gt` 2.1.0 (`gt <cmd> --help`). Don't guess
+beyond this table — if you need a flag that isn't listed, run `gh <cmd> --help`
+or `gt <cmd> --help` yourself and confirm before using it.
 
-| task | gh | tea |
+| task | gh | gt |
 |---|---|---|
-| open PR | `gh pr create --title T --head B --base M --body-file -` (`-F -` reads stdin) | `tea pr create --title T --head B --base M --description D` — NO `--body`, NO `--body-file`; only `-d`/`--description`, inline text. From a file: `--description "$(cat FILE)"` |
-| list PRs | `gh pr list --state open --json number,title,headRefName,url` | `tea pr list --state open --output json --fields index,title,head,url` |
-| PR states | `open` / `closed` / `merged` / `all` | `all` / `open` / `closed` ONLY — no `merged`; a merged PR reports state `closed`, and `tea pr list` omits the `merged` boolean entirely. To tell merged from closed: `tea api repos/{owner}/{repo}/pulls/N \| jq -r .merged` |
-| merge PR | `gh pr merge N --merge --delete-branch`; `--auto` enables auto-merge | `tea pr merge N --style merge` — no `--auto`; **Gitea has no auto-merge at all** |
-| create issue | `gh issue create --title T --body-file - --label L --assignee U` | `tea issues create --title T --description D --labels L --assignees U` (PLURAL flags, comma-separated single string) |
-| comment | `gh issue comment N --body-file -` | `tea comment N "text"` |
-| close issue | `gh issue close N` | `tea issues close N` |
-| CI runs | `gh run list --branch B --json databaseId,status,conclusion,workflowName --limit N`; `gh run view ID --log-failed` | `tea actions runs list` — its server-side `--branch` filter is UNRELIABLE (Gitea leaves `head_branch` empty on `pull_request` runs), and `tea actions runs view` IGNORES `--output json` and prints a human table. Use `tea api repos/{owner}/{repo}/actions/runs` instead. |
-| default branch | `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name` | `tea api repos/{owner}/{repo} \| jq -r .default_branch` |
-| whoami | `gh api user --jq .login` | `tea whoami` |
-| raw API | `gh api PATH` | `tea api PATH` — both substitute `{owner}`/`{repo}` |
+| open PR | `gh pr create --title T --head B --base M --body-file -` | `gt pr create --title T --head B --base M --body-file -` — same flags. Without a terminal add `--yes` so an unpushed branch is pushed instead of prompting |
+| list PRs | `gh pr list --state open --json number,title,headRefName,url` | `gt pr list --state open --json number,title,head,url` — the head branch field is `head`, not `headRefName` |
+| PR states | `open` / `closed` / `merged` / `all` | `open` / `closed` / `merged` / `all`; JSON `state` is `open`/`closed`/`merged` and `merged` is a boolean |
+| PR checks | `gh pr checks N --watch` | `gt pr checks N --watch [--required]` — exit `8` while pending, `1` on failure, like gh; `--required` waits only on branch-protection checks |
+| merge PR | `gh pr merge N --merge --delete-branch`; `--auto` enables auto-merge | `gt pr merge N --merge --delete-branch`; `--auto` schedules the merge for when required checks succeed (try `--dry-run` first on an instance you have not used it on). Whether one is armed is not readable — `git-wait`'s auto-merge status always reports `false` on Gitea |
+| create issue | `gh issue create --title T --body-file - --label L --assignee U` | `gt issue create --title T --body-file - --label L --assignee U` — same flags |
+| comment | `gh issue comment N --body-file -` | `gt issue comment N --body-file -`; on a PR `gt pr comment N --body-file -` |
+| edit PR body | `gh pr edit N --body-file -` | `gt pr edit N --body-file -` |
+| close issue | `gh issue close N` | `gt issue close N [--comment T]` |
+| CI runs | `gh run list --branch B --json databaseId,status,conclusion,workflowName --limit N`; `gh run view ID --log-failed` | `gt run list --commit FULLSHA --json id,status,conclusion,workflow,event`; `gt run logs ID --failed`; `gt run view ID --json jobs`. **`--branch` finds nothing for `pull_request` runs** — Gitea leaves their branch empty — so correlate by commit (`gt pr view N --json head_sha`) |
+| default branch | `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name` | `gt repo view --json default_branch --jq .default_branch` |
+| whoami | `gh api user --jq .login` | `gt api user --jq .login` |
+| raw API | `gh api PATH` | `gt api PATH` — both substitute `{owner}`/`{repo}`; `gt api` also takes `--paginate` |
 
 Notes:
 
-- `tea pulls` is the canonical subcommand name; `tea pr` is an alias for it.
+- `gt` only talks to Gitea (and `gh` only to GitHub). A `gt` login is per
+  instance: `gt auth login --host https://git.example.org`. If the remote uses a
+  non-default SSH port, tell `gt` once with
+  `gt config set ssh_host HOST:PORT --host https://git.example.org`, or repo
+  discovery from the remote fails.
 - Suppress color with `GH_NO_COLOR=1` / `NO_COLOR=1` when parsing CLI output
-  as text or JSON — ANSI codes otherwise corrupt `jq`/`grep` parsing.
+  as text or JSON — ANSI codes otherwise corrupt `jq`/`grep` parsing. `gt` may
+  print paging hints (`more results available; use --page 2`) on stderr, so
+  never merge stderr into JSON.
+- `gt schema` lists the JSON fields of every command; `gt <cmd> --help` lists
+  them per command.
 - When a task doesn't fit the map above (e.g. reviews, labels, milestones),
-  check `gh <cmd> --help` / `tea <cmd> --help` rather than assuming parity
-  between the two CLIs — their flag sets diverge in ways that aren't always
-  intuitive (see the PR-create and PR-state rows above).
+  check `gh <cmd> --help` / `gt <cmd> --help` rather than assuming parity
+  between the two CLIs — the flags are close but the JSON field names differ
+  (see the list-PRs and CI-runs rows above).

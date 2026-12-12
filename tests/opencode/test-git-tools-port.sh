@@ -85,8 +85,8 @@ for step in "### 0. Read state" "### 1. Detect platform" "### 2. Stage and commi
 	t2 "ship has step: $step" grep -qF "$step" "$OC/skills/sf-ship/SKILL.md"
 done
 
-# gh-vs-tea command map survived
-t2 "ship/git-wait keep the gh-vs-tea map" grep -qF "tea pulls" "$OC/skills/git-wait/SKILL.md"
+# gh-vs-gt command map survived
+t2 "ship/git-wait keep the gh-vs-gt map" grep -qF "gt pr" "$OC/skills/git-wait/SKILL.md"
 
 # --- /sf-ship command door ----------------------------------------------------
 t2 "ship command exists" test -s "$OC/commands/sf-ship.md"

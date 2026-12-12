@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # git-wait — blocking waiters for PR merge and CI completion, on GitHub and Gitea.
 #
-# This is NOT a CLI wrapper. Use `gh` and `tea` directly for everything else:
-# listing, creating, commenting, merging, closing, viewing logs. This script
-# exists only for the three things neither CLI gives you:
+# This is NOT a CLI wrapper. Use `gh` and `gt` (the official Gitea CLI)
+# directly for everything else: listing, creating, commenting, merging,
+# closing, viewing logs. This script exists only for the three things neither
+# CLI gives you:
 #
-#   1. Platform detection — matching the git remote hostname against configured
-#      tea logins, so a caller knows whether to reach for `gh` or `tea`.
+#   1. Platform detection — matching the git remote hostname against the
+#      instances `gt` is logged in to, so a caller knows whether to reach for
+#      `gh` or `gt`.
 #   2. `pr wait` — block until a PR merges, closes, or conflicts, with a
-#      progress-aware idle timeout (`gh pr checks --watch` waits on CI, not on
-#      the merge itself; `tea` has no equivalent at all).
+#      progress-aware idle timeout (`gh pr checks --watch` and `gt pr checks
+#      --watch` wait on CI, not on the merge itself).
 #   3. `run watch` — block until CI finishes, aggregating per-job status and
-#      dumping failed job logs. `gh run watch` is GitHub-only and misses
-#      job-level failures masked by a run-level success; `tea` has no watcher.
+#      dumping failed job logs. `gh run watch` and `gt run watch` follow one
+#      run id and miss job-level failures masked by a run-level success, and
+#      neither covers every run one commit triggered.
 #
 # Usage:
 #   git-wait [-C DIR] <command> ...
 #     Operate on the git repo at DIR instead of the current directory (like
-#     `git -C`). Must come before the command. gh/tea resolve the repo from the
+#     `git -C`). Must come before the command. gh/gt resolve the repo from the
 #     working directory, so this retargets every call without a caller-side cd.
 #
 #   git-wait platform
@@ -93,8 +96,8 @@ die_usage() { echo "git-wait: $*" >&2; echo "Run 'git-wait --help' for usage." >
 # Usage: cli_json [jq-flags...] <jq-filter> <cmd> [args...]
 #
 # IMPORTANT: stderr is captured to a temp file, NOT mixed into stdout.
-# Using 2>&1 here would merge any gh/tea stderr output (upgrade notices,
-# auth warnings, progress text) into the JSON, silently corrupting jq
+# Using 2>&1 here would merge any gh/gt stderr output (upgrade notices,
+# auth warnings, "more results available" paging hints) into the JSON, silently corrupting jq
 # parsing and producing wrong results downstream (e.g. run watch seeing
 # unexpected status values).
 cli_json() {
@@ -161,31 +164,31 @@ detect_platform() {
     die "unrecognised remote URL format: $remote_url"
   fi
 
-  # Check if this hostname matches any configured tea login
-  if command -v tea >/dev/null 2>&1; then
+  # Check if this hostname matches any instance gt is logged in to
+  if command -v gt >/dev/null 2>&1; then
     while IFS= read -r login_url; do
       login_host=$(echo "$login_url" | sed -E 's|^https?://([^/:]+).*|\1|')
       if [[ "$login_host" == "$hostname" ]]; then
         echo "gitea"
         return
       fi
-    done < <(tea login list --output json 2>/dev/null | jq -r '.[].url' 2>/dev/null || true)
+    done < <(gt auth status --json host 2>/dev/null | jq -r '.[].host' 2>/dev/null || true)
   fi
 
-  # Not a known tea login — fall back to gh (GitHub)
+  # Not a known gt login — fall back to gh (GitHub)
   if [[ "$hostname" == "github.com" ]]; then
     echo "github"
     return
   fi
 
-  die "cannot determine platform for host '$hostname' — configure a tea login or ensure gh is authenticated"
+  die "cannot determine platform for host '$hostname' — run 'gt auth login --host https://$hostname' or ensure gh is authenticated"
 }
 
 PLATFORM=$(detect_platform)
 
 case "$PLATFORM" in
-  github) CLI=gh  ;;
-  gitea)  CLI=tea ;;
+  github) CLI=gh ;;
+  gitea)  CLI=gt ;;
 esac
 
 command -v "$CLI" >/dev/null 2>&1 \
@@ -216,26 +219,26 @@ _pr_list() {
   case "$PLATFORM" in
     github)
       args=(--json "number,title,body,state,author,headRefName,baseRefName,labels,assignees,mergeable,createdAt,updatedAt,url" --limit "$limit")
-      # gh uses 'merged' as a state but tea uses 'closed' for merged PRs
       [[ "$state" == "all" ]] && args+=(--state "all") || args+=(--state "$state")
       [[ -n "$assignee" ]] && args+=(--assignee "$assignee")
       cli_json '[.[] | {number, title, body: (.body // ""), state: (.state | ascii_downcase), merged: ((.state | ascii_downcase) == "merged"), author: .author.login, head: .headRefName, base: .baseRefName, labels: [.labels[].name], assignees: [.assignees[].login], mergeable: (.mergeable | ascii_downcase? // null), created_at: .createdAt, updated_at: .updatedAt, url}]' \
         env GH_NO_COLOR=1 gh pr list "${args[@]}"
       ;;
     gitea)
-      args=(--output json --limit "$limit"
-            --fields "index,title,body,state,author,head,base,labels,assignees,mergeable,created,updated,url")
-      [[ "$state" == "merged" ]] && state="closed"
-      args+=(--state "$state")
-      cli_json '[.[] | {number: (.index | tonumber? // .index), title, body: (.body // ""), state, merged: (.merged // false), author: (.author // ""), head: (.head // ""), base: (.base // ""), labels: (if .labels and (.labels | type) == "array" then [.labels[].name] else [] end), assignees: (if .assignees and (.assignees | type) == "array" then [.assignees[] | .login // empty] else [] end), mergeable: (.mergeable // null), created_at: (.created // ""), updated_at: (.updated // null), url: (.url // "")}]' \
-        env NO_COLOR=1 tea pr list "${args[@]}"
+      # gt reports state merged|closed|open directly and carries the merged
+      # boolean, so no REST fallback is needed to tell merged from closed.
+      args=(--json "number,title,body,state,author,head,base,labels,assignees,mergeable,merged,created_at,updated_at,url"
+            --limit "$limit" --state "$state")
+      [[ -n "$assignee" ]] && args+=(--assignee "$assignee")
+      cli_json '[.[] | {number, title, body: (.body // ""), state, merged: (.merged // false), author: (.author // ""), head: (.head // ""), base: (.base // ""), labels: (if (.labels | type) == "array" then [.labels[] | (.name? // .)] else [] end), assignees: (if (.assignees | type) == "array" then [.assignees[] | (.login? // .)] else [] end), mergeable: (.mergeable // null), created_at: (.created_at // ""), updated_at: (.updated_at // null), url: (.url // "")}]' \
+        env NO_COLOR=1 gt pr list "${args[@]}"
       ;;
   esac
 }
 
 # Show one PR as normalized JSON. Takes <N> or --branch NAME.
 _pr_show() {
-  local num branch pr_json pr_stderr pr_rc pr_detail err
+  local num branch pr_json
   num=""; branch=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -260,41 +263,12 @@ _pr_show() {
         --json "number,title,body,state,author,headRefName,baseRefName,labels,assignees,mergeable,createdAt,updatedAt,mergedAt,url,comments"
       ;;
     gitea)
-      # `tea pr list` omits the `merged` boolean and `merged_at` timestamp
-      # entirely (tea only encodes merge state into the `state` string) and
-      # emits `mergeable` as a string, so a merged PR reports
-      # merged:false / mergedAt:null and consumers think it is still open
-      # (#140). Fetch the PR detail via the REST API instead, mirroring the
-      # run:show/run:list `tea api` pattern, so merge fields are reliable.
-      pr_stderr=$(mktemp); pr_rc=0
-      pr_detail=$(NO_COLOR=1 tea api "repos/{owner}/{repo}/pulls/${num}" 2>"$pr_stderr") \
-        || pr_rc=$?
-      if [[ $pr_rc -ne 0 ]]; then
-        err=$(cat "$pr_stderr"); rm -f "$pr_stderr"
-        die "tea api repos/{owner}/{repo}/pulls/${num} failed: $err"
-      fi
-      rm -f "$pr_stderr"
-      # Derive `state` from `merged` so it stays consistent with the merge
-      # flags (Gitea REST reports state:"closed" for a merged PR) and matches
-      # the GitHub path, which emits state:"merged".
-      echo "$pr_detail" | jq '{
-        number:     (.number // .index),
-        title:      (.title // ""),
-        body:       (.body // ""),
-        state:      (if (.merged // false) then "merged" else (.state // "") end),
-        merged:     (.merged // false),
-        merged_at:  (.merged_at // null),
-        author:     (.user.login // .user.username // ""),
-        head:       (.head.ref // .head.label // ""),
-        base:       (.base.ref // .base.label // ""),
-        labels:     (if (.labels | type) == "array" then [.labels[].name] else [] end),
-        assignees:  (if (.assignees | type) == "array" then [.assignees[] | (.login // .username // empty)] else [] end),
-        mergeable:  (.mergeable // null),
-        created_at: (.created_at // ""),
-        updated_at: (.updated_at // null),
-        url:        (.html_url // .url // ""),
-        comments:   []
-      }'
+      # gt pr view carries state (merged|closed|open), the merged boolean and
+      # merged_at, so a merged PR is never mistaken for an open one (#140).
+      # Its `comments` field is a count, not a list; emit [] like before.
+      cli_json '{number, title, body: (.body // ""), state: (.state // ""), merged: (.merged // false), merged_at: (.merged_at // null), author: (.author // ""), head: (.head // ""), base: (.base // ""), labels: (if (.labels | type) == "array" then [.labels[] | (.name? // .)] else [] end), assignees: (if (.assignees | type) == "array" then [.assignees[] | (.login? // .)] else [] end), mergeable: (.mergeable // null), created_at: (.created_at // ""), updated_at: (.updated_at // null), url: (.url // ""), comments: []}' \
+        env NO_COLOR=1 gt pr view "$num" \
+        --json "number,title,body,state,author,head,base,labels,assignees,mergeable,merged,merged_at,created_at,updated_at,url"
       ;;
   esac
 }
@@ -332,21 +306,21 @@ _auto_merge_status() {
       echo "auto_merge: $am"
       ;;
     gitea)
+      # `gt pr merge --auto` can schedule one, but neither `gt pr view` nor the
+      # PR REST object exposes whether it is armed.
       echo "auto_merge: false"
-      echo "Gitea does not support auto-merge detection" >&2
+      echo "gt does not expose scheduled auto-merge state" >&2
       ;;
   esac
 }
 
 # List CI runs as normalized JSON. Flags: --limit, --status, --branch, --sha.
 #
-# --sha filters to runs for one commit. GitHub has a server-side filter for it
-# (`gh run list --commit`); Gitea does not, so it is applied client-side over
-# an unfiltered fetch, the same way --branch already is there. Both platforms
-# emit head_sha in the normalized output — GitHub did not used to, which is
-# why `run watch --sha` needs the headSha field added below.
+# --sha filters to runs for one commit; both platforms have a server-side
+# filter for it (`gh run list --commit`, `gt run list --commit`). Both emit
+# head_sha in the normalized output.
 _run_list() {
-  local limit status branch sha args query raw_stderr raw_rc raw err
+  local limit status branch sha args
   limit=20; status=""; branch=""; sha=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -368,47 +342,41 @@ _run_list() {
         env GH_NO_COLOR=1 gh run list "${args[@]}"
       ;;
     gitea)
-      # Source from Gitea REST API directly. `tea actions runs list`
-      # filters server-side by a `branch` column that Gitea leaves empty
-      # on `pull_request` runs, so the watcher's --branch lookup misses
-      # correlated runs (#103). Fetch unfiltered via `tea api`, normalize
-      # `branch` from `head_branch`, and apply --branch client-side.
-      query="limit=$limit"
-      [[ -n "$status" ]] && query+="&status=$status"
-      raw_stderr=$(mktemp); raw_rc=0
-      raw=$(NO_COLOR=1 tea api "repos/{owner}/{repo}/actions/runs?$query" 2>"$raw_stderr") \
-        || raw_rc=$?
-      if [[ $raw_rc -ne 0 ]]; then
-        err=$(cat "$raw_stderr"); rm -f "$raw_stderr"
-        die "tea api repos/{owner}/{repo}/actions/runs failed: $err"
-      fi
-      rm -f "$raw_stderr"
-      echo "$raw" | jq --arg b "$branch" --arg s "$sha" '
-        [(.workflow_runs // []) | .[] | {
+      # Gitea leaves the branch empty on `pull_request` runs, so --branch
+      # correlates nothing for a PR branch (#103); callers fall back to
+      # head_sha correlation (see _runs_for_branch). --commit is exact, but
+      # gt takes only a full SHA, so anything shorter is prefix-matched
+      # client-side (run watch always expands to a full SHA first).
+      args=(--json "id,status,conclusion,workflow,branch,commit,event,created_at,started_at,url" --limit "$limit")
+      [[ -n "$status" ]] && args+=(--status "$status")
+      [[ -n "$branch" ]] && args+=(--branch "$branch")
+      [[ ${#sha} -eq 40 ]] && args+=(--commit "$sha")
+      GW_RUN_SHA="$sha" cli_json '
+        [.[] | {
           id:         (.id | tostring),
           status:     (if (.conclusion // "") != "" then (.conclusion | ascii_downcase)
                        elif .status == "completed" then "success"
                        else (.status // "unknown" | ascii_downcase) end),
-          workflow:   (.name // .workflow_id // ""),
-          branch:     (((.head_branch // "") | select(. != "")) // (.branch // "")),
-          head_sha:   (.head_sha // ""),
+          workflow:   (.workflow // ""),
+          branch:     (.branch // ""),
+          head_sha:   (.commit // ""),
           event:      (.event // ""),
-          started_at: (.run_started_at // .created // ""),
-          duration:   (.duration // null),
+          started_at: (.started_at // .created_at // ""),
+          duration:   null,
           url:        (.url // "")
         }]
-        | if $b == "" then . else [.[] | select(.branch == $b)] end
+        | ($ENV.GW_RUN_SHA // "") as $s
         | if $s == "" then . else
-            [.[] | select(.head_sha != "" and (.head_sha[0:12]) == ($s[0:12]))]
+            [.[] | select(.head_sha != "" and (.head_sha | startswith($s)))]
           end
-      '
+      ' env NO_COLOR=1 gt run list "${args[@]}"
       ;;
   esac
 }
 
 # Show one CI run as normalized JSON, including per-job status.
 _run_show() {
-  local run_id view_stderr view_rc view_json jobs_array jobs_json failed_log err
+  local run_id
   [[ $# -ge 1 ]] || die_usage "usage: git-wait run show <run-id>"
   run_id="$1"
   case "$PLATFORM" in
@@ -419,71 +387,18 @@ _run_show() {
         --json "databaseId,status,conclusion,workflowName,headBranch,event,createdAt,jobs,url"
       ;;
     gitea)
-      # Fetch the run object via the REST API. `tea actions runs view`
-      # ignores `--output json` (tea 0.14.1) and prints a human key/value
-      # table while still exiting 0, so jq downstream chokes (#133). Use the
-      # same `tea api` pattern as run:list and the jobs lookup below.
-      view_stderr=$(mktemp); view_rc=0
-      view_json=$(NO_COLOR=1 tea api "repos/{owner}/{repo}/actions/runs/$run_id" 2>"$view_stderr") \
-        || view_rc=$?
-      if [[ $view_rc -ne 0 ]]; then
-        err=$(cat "$view_stderr"); rm -f "$view_stderr"
-        die "tea api repos/{owner}/{repo}/actions/runs/$run_id failed: $err"
-      fi
-      rm -f "$view_stderr"
-
-      # Fetch per-job data via the actions API so callers (run watch) can
-      # detect job-level failures masked by run-level status=success on
-      # Gitea (see _run_failed_jobs). tea api substitutes {owner}/{repo}.
-      jobs_array='[]'
-      jobs_json=$(NO_COLOR=1 tea api "repos/{owner}/{repo}/actions/runs/$run_id/jobs" 2>/dev/null || true)
-      if [[ -n "$jobs_json" ]]; then
-        jobs_array=$(echo "$jobs_json" | jq -c '
-          def to_status:
-            if (.conclusion // "") != "" then (.conclusion | ascii_downcase)
-            elif .status == "completed" then "success"
-            else (.status // "unknown" | ascii_downcase)
-            end;
-          [(.jobs // .) | (if type == "array" then .[]? else empty end) |
-            {id: ((.id // 0) | tostring), name: (.name // ""), status: to_status}]
-        ' 2>/dev/null) || jobs_array='[]'
-      fi
-
-      # Older Gitea versions may not expose the jobs API; fall back to
-      # scanning the run logs for "Job '<name>' failed" lines.
-      if [[ "$jobs_array" == '[]' ]]; then
-        failed_log=$(NO_COLOR=1 tea actions runs logs "$run_id" 2>/dev/null \
-          | grep -oE "Job '[^']+' failed" \
-          | sed -E "s/Job '(.+)' failed/\1/" \
-          | sort -u || true)
-        if [[ -n "$failed_log" ]]; then
-          jobs_array=$(printf '%s\n' "$failed_log" \
-            | jq -R -s -c 'split("\n") | map(select(length > 0)) | map({id: "", name: ., status: "failure"})')
-        fi
-      fi
-
-      # Normalize REST field names into the output contract, mirroring the
-      # run:list jq above (conclusion-first status, head_branch//branch,
-      # run_started_at//created, name//workflow_id).
-      echo "$view_json" | jq --argjson jobs "$jobs_array" '{
-        id:         (.id | tostring),
-        status:     (if (.conclusion // "") != "" then (.conclusion | ascii_downcase)
-                     elif .status == "completed" then "success"
-                     else (.status // "unknown" | ascii_downcase) end),
-        workflow:   (.name // .workflow_id // ""),
-        branch:     (((.head_branch // "") | select(. != "")) // (.branch // "")),
-        event:      (.event // ""),
-        started_at: (.run_started_at // .created // ""),
-        duration:   (.duration // null),
-        url:        (.url // ""),
-        jobs:       $jobs
-      }'
+      # gt run view returns the run and its jobs (with steps) in one call, so
+      # callers (run watch) can detect job-level failures masked by a run-level
+      # status=success on Gitea (see _run_failed_jobs).
+      cli_json 'def resolve_status: if (.conclusion // "") != "" then (.conclusion | ascii_downcase) elif .status == "completed" then "success" else ((.status // "unknown") | ascii_downcase) end; {id: (.id | tostring), status: resolve_status, workflow: (.workflow // ""), branch: (.branch // ""), event: (.event // ""), started_at: (.started_at // .created_at // ""), duration: null, url: (.url // ""), jobs: [(.jobs // [])[] | {id: ((.id // 0) | tostring), name: (.name // ""), status: resolve_status, steps: [(.steps // [])[] | {name, status: resolve_status}]}]}' \
+        env NO_COLOR=1 gt run view "$run_id" \
+        --json "id,status,conclusion,workflow,branch,event,created_at,started_at,url,jobs"
       ;;
   esac
 }
 
-# Stream a CI run's logs. Flag: --failed-only (GitHub honours it natively;
-# Gitea has no server-side filter and returns every job's log).
+# Stream a CI run's logs. Flag: --failed-only (both gh and gt honour it
+# natively: `gh run view --log-failed`, `gt run logs --failed`).
 _run_logs() {
   local run_id failed_only
   [[ $# -ge 1 ]] || die_usage "usage: git-wait run logs <run-id> [--failed-only]"
@@ -505,8 +420,12 @@ _run_logs() {
       fi
       ;;
     gitea)
-      # tea actions runs logs outputs all job logs; no built-in failed-only filter
-      NO_COLOR=1 tea actions runs logs "$run_id"
+      # gt names each job on stderr and prints its log on stdout.
+      if [[ "$failed_only" == "true" ]]; then
+        NO_COLOR=1 gt run logs "$run_id" --failed
+      else
+        NO_COLOR=1 gt run logs "$run_id"
+      fi
       ;;
   esac
 }
@@ -520,7 +439,7 @@ _run_logs() {
 # even when the run-level status reports success — Gitea sets run.status to
 # "success" on a multi-job workflow if at least one job ran successfully,
 # masking failures in earlier jobs (see issue #87). Calls "run show" to
-# normalize per-platform JSON, so it works for both gh and tea paths.
+# normalize per-platform JSON, so it works for both gh and gt paths.
 _run_failed_jobs() {
   local run_id="$1" show_json
   show_json=$(_run_show "$run_id" 2>/dev/null) || return 0
@@ -794,8 +713,8 @@ case "$cmd:$sub" in
     # one returns zero rows with no error, which this watcher would report as
     # "no-workflow" rather than as the caller's mistake. Expand a short SHA via
     # git when the commit is local, and refuse it outright when it is not,
-    # rather than silently watching nothing. (Gitea matches client-side on the
-    # first 12 chars, so a full SHA is correct there too.)
+    # rather than silently watching nothing. (`gt run list --commit` also wants
+    # the full SHA, so a full SHA is correct there too.)
     if [[ -n "$sha" && ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
       _full_sha=$(git rev-parse --verify --quiet "${sha}^{commit}" 2>/dev/null) || _full_sha=""
       if [[ "$_full_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then

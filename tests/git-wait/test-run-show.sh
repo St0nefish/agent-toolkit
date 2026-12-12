@@ -3,11 +3,12 @@
 # (the private `_run_show` function), exercised through the public
 # `run watch` surface.
 #
-# Regression test for #133: `tea actions runs view --output json` emits a
-# human key/value table (not JSON) in tea 0.14.1, so the old code fed
-# non-JSON to jq and died with "parse error: Invalid numeric literal". The fix
-# fetches the run via `tea api repos/{owner}/{repo}/actions/runs/<id>`
-# instead. `_run_show` is no longer a public subcommand (`run show <id>` was
+# Regression test for #133: `tea actions runs view` ignored --output json and
+# emitted a human key/value table, so the old code fed non-JSON to jq and died
+# with "parse error: Invalid numeric literal". The gt path calls
+# `gt run view <id> --json ...` (run plus per-job status in one call) and must
+# never parse a human table.
+# `_run_show` is no longer a public subcommand (`run show <id>` was
 # removed along with the rest of the CLI-wrapper surface) but its normalizer
 # is still load-bearing: `run watch`'s Gitea path calls it (via
 # `_run_failed_jobs`) to aggregate per-job status before declaring a run
@@ -17,7 +18,7 @@
 # only set for PLATFORM==github — so the fallback polling loop below is what
 # reaches `_run_show` on every run.
 #
-# Uses mock git/tea scripts via PATH injection.
+# Uses mock git/gt scripts via PATH injection.
 #
 # Usage: bash tests/git-wait/test-run-show.sh [filter]
 
@@ -56,71 +57,57 @@ skip_filter() {
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
 write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
 
-# Mock tea:
-#  - login list        → gitea platform detection
-#  - actions runs view  → MUST NOT be called by the fixed code (#133); emits
-#                         the human key/value table tea 0.14.1 actually
-#                         returns, and records a sentinel if invoked
-#  - api .../runs?...            → run list (branch-correlated)
-#  - api .../runs/<id>           → run detail (REST shape, numeric id)
-#  - api .../runs/<id>/jobs      → per-job detail
-cat >"$MOCK_DIR/tea" <<EOF
+# Mock gt:
+#  - auth status   -> gitea platform detection
+#  - run view      -> MUST be called with --json (#133 guarded against a human
+#                     key/value table being parsed as JSON); without --json it
+#                     emits the table and records a sentinel
+#  - run list      -> run list (branch-correlated)
+#  - run view <id> --json -> run detail with per-job status in one call
+cat >"$MOCK_DIR/gt" <<EOF2
 #!/usr/bin/env bash
-case "\$1 \$2 \$3" in
-  "login list --output")
-    echo '[{"url":"https://git.stonefish.tech"}]'
-    exit 0
-    ;;
-  "actions runs view")
-    touch "$SENTINEL"
-    echo "Run ID: 1075"
-    echo "Status: in_progress"
-    exit 0
-    ;;
-esac
-case "\$1" in
-  api)
-    case "\$2" in
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/*/jobs)
-        echo '{"jobs":[
-          {"id":1,"name":"build","status":"completed","conclusion":"success"},
-          {"id":2,"name":"test","status":"completed","conclusion":"failure"}
-        ]}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/*)
-        cat <<'JSON'
+case "\$1 \$2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "run view")
+    if [[ "\$*" != *"--json"* ]]; then
+      touch "$SENTINEL"
+      echo "Run ID: 1075"
+      echo "Status: in_progress"
+      exit 0
+    fi
+    cat <<'JSON'
 {
-  "id": 1075,
-  "status": "completed",
-  "conclusion": "success",
-  "name": "CI",
-  "head_branch": "feature-x",
-  "head_sha": "sha1075",
-  "event": "push",
-  "run_started_at": "2026-05-30T12:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
+  "id": 1075, "status": "completed", "conclusion": "success",
+  "workflow": "CI", "branch": "feature-x", "event": "push",
+  "created_at": "2026-05-30T12:00:00Z", "started_at": "2026-05-30T12:00:00Z",
+  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075",
+  "jobs": [
+    {"id": 1, "name": "build", "status": "completed", "conclusion": "success", "steps": []},
+    {"id": 2, "name": "test", "status": "completed", "conclusion": "failure", "steps": []}
+  ]
 }
 JSON
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs*)
-        cat <<'JSON'
-{"workflow_runs":[
+    exit 0
+    ;;
+  "run list")
+    cat <<'JSON'
+[
   {
     "id": 1075, "status": "completed", "conclusion": "success",
-    "name": "CI", "head_branch": "feature-x", "head_sha": "sha1075",
-    "event": "push", "run_started_at": "2026-05-30T12:00:00Z",
+    "workflow": "CI", "branch": "feature-x", "commit": "abcdef1234567890abcdef1234567890abcdef12",
+    "event": "push", "created_at": "2026-05-30T12:00:00Z",
+    "started_at": "2026-05-30T12:00:00Z",
     "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
   }
-]}
+]
 JSON
-        ;;
-      *) echo "unexpected tea api call: \$2" >&2; exit 1 ;;
-    esac
+    exit 0
     ;;
-  *) echo "unexpected tea call: \$*" >&2; exit 1 ;;
 esac
-EOF
-chmod +x "$MOCK_DIR/tea"
+echo "unexpected gt call: \$*" >&2
+exit 1
+EOF2
+chmod +x "$MOCK_DIR/gt"
 
 # ---------------------------------------------------------------------------
 # Test: run-level status reads "success", but a job failed — `run watch`
@@ -128,9 +115,9 @@ chmod +x "$MOCK_DIR/tea"
 # report the run as failed, naming the failed job.
 # ---------------------------------------------------------------------------
 
-echo "── run show normalizer (via run watch): Gitea REST path (#133) ──"
+echo "── run show normalizer (via run watch): Gitea gt run view --json path (#133) ──"
 
-label="run watch aggregates per-job status from REST detail → status: fail, failed_jobs: test"
+label="run watch aggregates per-job status from gt run view --json → status: fail, failed_jobs: test"
 if ! skip_filter "$label"; then
   exit_code=0
   output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch --branch feature-x \
@@ -154,11 +141,11 @@ if ! skip_filter "$label"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Test: regression guard — `tea actions runs view` (the human-table endpoint
+# Test: regression guard — `gt run view` without --json (the human-table form
 # from #133) is never invoked.
 # ---------------------------------------------------------------------------
 
-label="run watch does not call 'tea actions runs view'"
+label="run watch never calls gt run view without --json"
 if ! skip_filter "$label"; then
   if [[ -f "$SENTINEL" ]]; then
     fail "$label" "sentinel present — old non-JSON code path was used"
@@ -168,34 +155,28 @@ if ! skip_filter "$label"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Test: run-detail REST fetch failure degrades gracefully — `_run_failed_jobs`
+# Test: run-detail fetch failure degrades gracefully — `_run_failed_jobs`
 # swallows a `_run_show` failure and returns no failed jobs rather than
 # aborting the watch loop, so a probe failure never crashes `run watch`; the
 # top-level run status still drives the outcome.
 # ---------------------------------------------------------------------------
 
-label="run watch: run-detail REST fetch failure degrades to no failed_jobs (does not abort)"
+label="run watch: run-detail fetch failure degrades to no failed_jobs (does not abort)"
 if ! skip_filter "$label"; then
-  cat >"$MOCK_DIR/tea" <<'EOF'
+  cat >"$MOCK_DIR/gt" <<'EOF2'
 #!/usr/bin/env bash
-case "$1 $2 $3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
-esac
-case "$1" in
-  api)
-    case "$2" in
-      repos/\{owner\}/\{repo\}/actions/runs/*/jobs) exit 1 ;;
-      repos/\{owner\}/\{repo\}/actions/runs/*) echo "404 Not Found" >&2; exit 1 ;;
-      repos/\{owner\}/\{repo\}/actions/runs*)
-        echo '{"workflow_runs":[{"id":1076,"status":"completed","conclusion":"success","name":"CI","head_branch":"feature-x","head_sha":"sha1076","event":"push","run_started_at":"2026-05-30T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}]}'
-        ;;
-      *) echo "unexpected tea api call: $2" >&2; exit 1 ;;
-    esac
+case "$1 $2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "run view") echo "404 Not Found" >&2; exit 1 ;;
+  "run list")
+    echo '[{"id":1076,"status":"completed","conclusion":"success","workflow":"CI","branch":"feature-x","commit":"abcdef1234567890abcdef1234567890abcdef12","event":"push","created_at":"2026-05-30T12:00:00Z","started_at":"2026-05-30T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}]'
+    exit 0
     ;;
-  *) echo "unexpected tea call: $*" >&2; exit 1 ;;
 esac
-EOF
-  chmod +x "$MOCK_DIR/tea"
+echo "unexpected gt call: $*" >&2
+exit 1
+EOF2
+  chmod +x "$MOCK_DIR/gt"
 
   exit_code=0
   output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch --branch feature-x \

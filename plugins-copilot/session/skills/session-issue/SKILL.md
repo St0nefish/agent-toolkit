@@ -20,12 +20,11 @@ code and propose a plan. To start from your own description instead, use
    hostof() { sed -E 's|^[a-z+]+://([^@/]*@)?([^:/]+).*|\2|; t; s|^[^@]*@([^:]+):.*|\1|'; }
    host=$(git remote get-url origin | hostof)
    if [ "$host" = github.com ]; then echo github
-   elif tea login list --output json 2>/dev/null | jq -r '.[].url' | hostof | grep -qxF "$host"; then echo gitea
-   else echo "unknown host $host: configure a tea login or gh auth" >&2; fi
+   elif gt auth status --json host 2>/dev/null | jq -r '.[].host' | hostof | grep -qxF "$host"; then echo gitea
+   else echo "unknown host $host: run gt auth login --host https://$host, or gh auth" >&2; fi
    ```
 
-   (Mirrors `git-wait platform`: a host equal to the hostname of a configured
-   `tea` login is Gitea, `github.com` is GitHub; this is inline because it needs
+   (Mirrors `git-wait platform`: a host `gt` is logged in to is Gitea, `github.com` is GitHub; this is inline because it needs
    no plugin-root variable.)
 
    If issue numbers were passed as arguments (`#127 #125`, `127 and 125`, `127,125`),
@@ -34,14 +33,14 @@ code and propose a plan. To start from your own description instead, use
 2. **Fetch and rank ALL open issues** (do not pre-truncate to a top-N). Save the JSON
    to a scratch file (`tmp=$(mktemp)`) and compute the count in the shell:
    - **github:** `gh issue list --state open --limit 200 --json number,title,body,labels,milestone,comments,createdAt > "$tmp"`
-   - **gitea:** `tea issues list --state open --limit 200 --output json --fields index,title,body,labels,milestone,comments,created > "$tmp"`
+   - **gitea:** `gt issue list --state open --limit 200 --json number,title,body,labels,milestone,comments,created_at > "$tmp"`
 
    Then `COUNT=$(jq length "$tmp")`. Use this `COUNT` for the selection below —
    never count by eye. Warn on any displayed issue that already appears in
    `git config --get-regexp 'branch\..*\.session-issues'` or has an open PR.
 
    Rank by priority (GitHub calls the number `number` and age `createdAt`; Gitea
-   calls them `index` and `created`):
+   calls them `number` and `created_at`):
    - Labels indicating urgency: `critical`, `blocker`, `high-priority`, `bug` rank higher
    - Issues with a milestone set rank higher than those without
    - More comments -> higher priority (community signal)
@@ -70,7 +69,7 @@ code and propose a plan. To start from your own description instead, use
 
    Several issues are fine: they share one branch/worktree and one plan.
 
-3. **Fetch and validate every selected issue** in full (github: `gh issue view <N> --json number,title,body,state,labels,comments`; gitea: `tea issues <N> --output json`).
+3. **Fetch and validate every selected issue** in full (github: `gh issue view <N> --json number,title,body,state,labels,comments`; gitea: `gt issue view <N> --json number,title,body,state,labels`).
    If a fetch fails, the state is not open, or the number is a pull request, tell
    the user and drop it or stop (ask when unclear). When numbers came from
    arguments, also warn and ask before proceeding if one already appears in

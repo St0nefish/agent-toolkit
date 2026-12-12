@@ -34,7 +34,7 @@ your own description instead, use `session-start`.
 
 2. **Issue numbers in the invocation arguments** (`#127 #125 #115`, `127 and 125`, `127,125`):
    skip the ranked list. Validate each number first: fetch it (github:
-   `gh issue view <N> --json number,title,state`; gitea: `tea issues <N> --output json`)
+   `gh issue view <N> --json number,title,state`; gitea: `gt issue view <N> --json number,title,state,kind`)
    and, if the fetch fails, the state is not open, or it is a pull request, tell the
    user and drop it or stop (ask when unclear). If any remain, go to Phase 2.
    Also warn and ask before proceeding when a number already appears in
@@ -54,14 +54,13 @@ your own description instead, use `session-start`.
    - **gitea:**
 
      ```bash
-     tea issues list --state open --limit 200 --output json \
-       --fields index,title,body,labels,milestone,comments,created > "$tmp"
+     gt issue list --state open --limit 200 \
+       --json number,title,body,labels,milestone,comments,created_at > "$tmp"
      ```
 
    Then `COUNT=$(jq length "$tmp")`. Use this `COUNT` for the pick step — never ask
    the model to count. Also compute the **deferred** issue numbers in the shell (an
-   issue is deferred when any label's last path segment is `deferred`, case-insensitive;
-   Gitea's number field is `index`):
+   issue is deferred when any label's last path segment is `deferred`, case-insensitive):
 
    ```bash
    DEFERRED=$(jq -c '[.[] | select(any((.labels // [])[]; (.name // .) | test("(^|/)deferred$"; "i"))) | (.number // .index)]' "$tmp")
@@ -72,9 +71,9 @@ your own description instead, use `session-start`.
    Otherwise launch an `Agent` (`agent: general-purpose`, `model: haiku`)
    with the scratch file path, `DEFERRED`, and this prompt:
 
-   > Read the JSON array of open issues in `<path>` (GitHub calls the issue number
-   > `number` and the age field `createdAt`; Gitea calls them `index` and `created` —
-   > treat them the same). The deferred issue numbers are `<DEFERRED>`. Rank ALL
+   > Read the JSON array of open issues in `<path>` (both platforms call the issue
+   > number `number`; the age field is `createdAt` on GitHub and `created_at` on
+   > Gitea — treat them the same). The deferred issue numbers are `<DEFERRED>`. Rank ALL
    > issues by priority, highest first:
    >
 > - Labels indicating urgency: `critical`, `blocker`, `high-priority`, `bug` rank higher

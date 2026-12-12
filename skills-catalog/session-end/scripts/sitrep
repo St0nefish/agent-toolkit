@@ -197,7 +197,7 @@ if [[ -n "$active_branches" ]]; then
     echo "$active_branches"
 fi
 
-# Open issues (requires git-wait for platform detection, plus gh or tea)
+# Open issues (requires git-wait for platform detection, plus gh or gt)
 if [[ -x "$SCRIPT_DIR/git-wait" ]]; then
     platform="$(bash "$SCRIPT_DIR/git-wait" platform 2>/dev/null || true)"
     issues=""
@@ -210,8 +210,8 @@ if [[ -x "$SCRIPT_DIR/git-wait" ]]; then
             fi
             ;;
         gitea)
-            if command -v tea >/dev/null 2>&1; then
-                issues="$(tea issues list --state open --limit 10 --output json --fields index,title 2>"$errfile")" || issues_err="tea issues list failed"
+            if command -v gt >/dev/null 2>&1; then
+                issues="$(gt issue list --state open --limit 10 --json number,title 2>"$errfile")" || issues_err="gt issue list failed"
             fi
             ;;
     esac
