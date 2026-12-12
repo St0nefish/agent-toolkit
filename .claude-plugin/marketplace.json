@@ -46,7 +46,7 @@
         "name": "Logan Gagne"
       },
       "category": "development",
-      "description": "GitHub and Gitea tooling — platform detection plus blocking waiters for PR merges and CI runs, plus a ship orchestrator that drives the full branch/commit/push/PR/watch/cleanup lifecycle using gh/tea directly",
+      "description": "GitHub and Gitea tooling — platform detection plus blocking waiters for PR merges and CI runs, plus a ship orchestrator that drives the full branch/commit/push/PR/watch/cleanup lifecycle using gh/gt directly",
       "name": "git-tools",
       "source": "./plugins-claude/git-tools"
     },

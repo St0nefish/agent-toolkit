@@ -1,13 +1,13 @@
 # git-tools (OpenCode)
 
 Skills + commands port of the Claude `git-tools` plugin. **No plugin code** —
-`git-wait`, `branch`, and `sitrep` are platform-neutral bash over `gh`/`tea`/git
+`git-wait`, `branch`, and `sitrep` are platform-neutral bash over `gh`/`gt`/git
 and run unchanged; they're vendored from `../../utils/` by `utils/sync.sh`
 (CI fails on drift).
 
 ## What's here
 
-- `skills/git-wait/` — the gh-vs-tea command map, platform detection, and the
+- `skills/git-wait/` — the gh-vs-gt command map, platform detection, and the
   blocking `pr wait` / `run watch` waiters. `scripts/git-wait` is vendored
   inside the skill dir so the skill's relative paths resolve from its base dir.
 - `skills/sf-ship/` — the full merge-lifecycle orchestrator (stage → commit →

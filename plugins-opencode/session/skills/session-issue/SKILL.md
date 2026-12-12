@@ -34,7 +34,7 @@ your own description instead, use `session-start`.
 
 2. **Issue numbers in the invocation arguments** (`#127 #125 #115`, `127 and 125`, `127,125`):
    skip the ranked list. Validate each number first: fetch it (github:
-   `gh issue view <N> --json number,title,state`; gitea: `tea issues <N> --output json`)
+   `gh issue view <N> --json number,title,state`; gitea: `gt issue view <N> --json number,title,state,kind`)
    and, if the fetch fails, the state is not open, or it is a pull request, tell the
    user and drop it or stop (ask when unclear). If any remain, go to Phase 2.
    Also warn and ask before proceeding when a number already appears in
@@ -54,8 +54,8 @@ your own description instead, use `session-start`.
    - **gitea:**
 
      ```bash
-     tea issues list --state open --limit 200 --output json \
-       --fields index,title,body,labels,milestone,comments,created > "$tmp"
+     gt issue list --state open --limit 200 \
+       --json number,title,body,labels,milestone,comments,created_at > "$tmp"
      ```
 
    Then `COUNT=$(jq length "$tmp")`. Use this `COUNT` for the pick step — never ask

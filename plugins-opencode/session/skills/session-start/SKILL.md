@@ -68,7 +68,7 @@ issues instead, use `session-issue`; for a read-only status view, use
    b. Launch one `Agent` (`agent: general-purpose`, `model: haiku`) with the
    description and the platform. Tell it to fetch open issues —
    **github:** `gh issue list --state open --limit 100 --json number,title,body,labels`;
-   **gitea:** `tea issues list --state open --limit 100 --output json --fields index,title,body,labels` —
+   **gitea:** `gt issue list --state open --limit 100 --json number,title,body,labels` —
    and return up to 5 issues that are **clearly related** to the description
    (favor precision; omit weak matches), each as `#N — Title [labels]` plus a
    one-line reason, or just `NONE`.

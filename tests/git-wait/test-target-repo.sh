@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-target-repo.sh — git-wait -C DIR retargets every call at another repo.
 #
-# Two real throwaway repos (GitHub-hosted and Gitea-hosted origins) plus a tea
+# Two real throwaway repos (GitHub-hosted and Gitea-hosted origins) plus a gt
 # login stub on PATH. git-wait is always launched from a third, unrelated
 # directory so a pass proves -C — not the working directory — chose the repo.
 #
@@ -37,15 +37,15 @@ git -C "$WORK/github-repo" remote add origin "https://github.com/owner/repo.git"
 git init -q "$WORK/gitea-repo"
 git -C "$WORK/gitea-repo" remote add origin "https://git.example.test/owner/repo.git"
 
-# Only the Gitea host is a configured tea login; anything else falls to gh.
-cat >"$WORK/bin/tea" <<'EOS'
+# Only the Gitea host is a configured gt login; anything else falls to gh.
+cat >"$WORK/bin/gt" <<'EOS'
 #!/usr/bin/env bash
 case "$1 $2 $3" in
-  "login list --output") echo '[{"url":"https://git.example.test"}]' ;;
+  "auth status --json") echo '[{"host":"https://git.example.test"}]' ;;
   *) exit 1 ;;
 esac
 EOS
-chmod +x "$WORK/bin/tea"
+chmod +x "$WORK/bin/gt"
 # Platform detection never calls gh, but the script requires it on PATH.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$WORK/bin/gh"
 chmod +x "$WORK/bin/gh"

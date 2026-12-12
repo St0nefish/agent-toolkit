@@ -15,23 +15,24 @@ claude plugin install St0nefish/agent-toolkit/git-tools
 
 | Component | Type | Trigger |
 |-----------|------|---------|
-| `git-tools:git-wait` | Skill (model-triggered) | Any GitHub/Gitea CLI op — background guide pointing the model at `gh`/`tea` directly, plus the platform/wait commands |
+| `git-tools:git-wait` | Skill (model-triggered) | Any GitHub/Gitea CLI op — background guide pointing the model at `gh`/`gt` directly, plus the platform/wait commands |
 | `git-tools:sf-ship` | Skill (model-triggered) | Shorthand workflow prompts like `pr/watch/master/pull`, `branch/commit/pr/watch/master/pull`, `push+pr then watch and master/pull`, or terse `watch` / `merge` |
 | `/git-tools:sf-ship` | Slash command (user-invoked) | Explicit invocation of the same orchestrator |
 
 ## How it works
 
 **All GitHub/Gitea operations — listing, creating, commenting, merging,
-closing, viewing logs, raw API calls — use `gh` or `tea` directly.** There is
-no wrapper. GitHub repos use `gh`, Gitea repos use `tea`; their flag sets
-diverge in non-obvious ways (see the `git-wait` skill for the verified
+closing, viewing logs, raw API calls — use `gh` or `gt` directly.** There is
+no wrapper. GitHub repos use `gh`, Gitea repos use `gt` (the official Gitea CLI);
+their flags are close but the JSON field names differ (see the `git-wait` skill
+for the verified
 command map).
 
 `git-wait` (`scripts/git-wait`) covers only what neither CLI provides on its
 own:
 
 - `git-wait platform` — echoes `github` or `gitea` for the current repo's
-  origin remote, by matching it against configured `tea` logins.
+  origin remote, by matching it against the instances `gt` is logged in to.
 - `git-wait pr wait --branch NAME` — blocks until a PR merges, closes, or
   conflicts, with a progress-aware idle timeout (idle timeout 5 min, hard
   ceiling 60 min by default; tune with `--idle-timeout`/`--timeout`).
@@ -51,11 +52,11 @@ repo detected as `github` or `gitea`.
 3. Ensure work is on a feature branch (creates one if you're on master/main)
 4. Commit with a structured message
 5. Push to origin (sets upstream on first push)
-6. Create the PR via `gh pr create` / `tea pr create` (skipped if already exists)
+6. Create the PR via `gh pr create` / `gt pr create` (skipped if already exists)
 7. Watch CI via `git-wait run watch` until it passes, fails, or merges
 8. Wait for merge via `git-wait pr wait` — on GitHub this waits on an
-   auto-merge bot if one is configured; **Gitea has no auto-merge**, so there
-   it merges once the required checks are green
+   auto-merge bot if one is configured; on Gitea the flow never relies on a
+   scheduled merge, so it merges once the required checks are green
 9. Return to the default branch and `git pull`
 
 ## Dependencies
@@ -63,8 +64,8 @@ repo detected as `github` or `gitea`.
 | Tool | Required | Purpose |
 |------|----------|---------|
 | `gh` | Yes* | GitHub CLI |
-| `tea` | Yes* | Gitea CLI |
+| `gt` | Yes* | Gitea CLI (the official one, `gitea-cli`) |
 | `jq` | Yes | JSON parsing |
 | `git` | Yes | Remote URL detection |
 
-*One of `gh` or `tea` is required depending on your remote host.
+*One of `gh` or `gt` is required depending on your remote host.

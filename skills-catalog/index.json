@@ -2,7 +2,7 @@
   "skills": [
     {
       "name": "git-wait",
-      "version": "4d54f1538b19",
+      "version": "f8d11e1a3b1e",
       "files": [
         "SKILL.md",
         "scripts/git-wait"
@@ -10,7 +10,7 @@
     },
     {
       "name": "session-end",
-      "version": "2501e7c48c8b",
+      "version": "d3d5abccac72",
       "files": [
         "SKILL.md",
         "scripts/git-wait",
@@ -19,7 +19,7 @@
     },
     {
       "name": "session-issue",
-      "version": "3d888a6dee68",
+      "version": "0137ce75345b",
       "files": [
         "SKILL.md",
         "reference/spine.md",
@@ -29,7 +29,7 @@
     },
     {
       "name": "session-orchestrate",
-      "version": "6412e66f6931",
+      "version": "c5483051f332",
       "files": [
         "SKILL.md",
         "reference/spine.md",
@@ -39,7 +39,7 @@
     },
     {
       "name": "session-start",
-      "version": "9245d69e1cf4",
+      "version": "ed2c20ccad1b",
       "files": [
         "SKILL.md",
         "reference/spine.md",
@@ -49,7 +49,7 @@
     },
     {
       "name": "session-summarize",
-      "version": "e026e52e2653",
+      "version": "0b9ac6fafd67",
       "files": [
         "SKILL.md",
         "scripts/sitrep"
@@ -57,7 +57,7 @@
     },
     {
       "name": "sf-ship",
-      "version": "fdbb6f756b1d",
+      "version": "456efa77dc75",
       "files": [
         "SKILL.md",
         "scripts/git-wait"

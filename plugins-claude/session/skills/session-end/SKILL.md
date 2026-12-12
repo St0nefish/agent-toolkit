@@ -34,7 +34,7 @@ issue and PR steps (skip steps 4, 7 and 8 and do not invoke `sf-ship`); in that 
 step 9 reports the local state instead of a PR. On success, capture
 the `owner/repo` and the platform now (for example
 `gh repo view --json nameWithOwner -q .nameWithOwner`, or parse
-`git remote get-url origin`). Use `gh -R owner/repo` / `tea --repo owner/repo`
+`git remote get-url origin`). Use `gh -R owner/repo` / `gt -R owner/repo`
 for every later issue command so they still work after `sf-ship` removes the
 worktree.
 
@@ -132,10 +132,10 @@ Decide which issues this work resolves.
       resolves (none is a valid answer).
 
    Fetch just those (`gh -R owner/repo issue view N --json
-   number,title,body,state` or `tea issues N --repo owner/repo --output json`).
+   number,title,body,state` or `gt issue view N -R owner/repo --json number,title,body,state`).
    Optionally list open issues (`gh -R owner/repo issue list --state open
-   --limit 20 --json number,title`; `tea issues list --repo owner/repo --limit
-   20` on Gitea) to **suggest** title-overlap candidates; treat these only as
+   --limit 20 --json number,title`; `gt issue list -R owner/repo --limit
+   20 --json number,title` on Gitea) to **suggest** title-overlap candidates; treat these only as
    suggestions that need the user's confirmation, never as the silent primary
    path.
 
@@ -244,7 +244,7 @@ lines the PR body must contain — `Fixes #N` for bugs, `Closes #N` otherwise,
 one per resolved issue — and tell it the PR body should summarize the review
 and docs changes. Once the PR exists, confirm its body carries every closing line
 (`gh -R owner/repo pr view <PR> --json body -q .body`; on Gitea
-`tea pr <PR> --repo owner/repo`); if one is missing, add it (`gh pr edit --body`)
+`gt pr view <PR> -R owner/repo --json body --jq .body`); if one is missing, add it (`gh pr edit --body`)
 before the merge lands. `sf-ship` handles staging, branch, push, PR, CI, merge wait,
 post-merge run, return to the default branch, and worktree teardown.
 
@@ -265,7 +265,7 @@ checkout. Always use the `-R owner/repo` / `--repo` form captured in preflight.
 
 Only after ship reports the PR merged, first confirm every resolved issue from step 4
 actually closed: `gh -R owner/repo issue view N --json state -q .state` (Gitea:
-`tea issues N --repo owner/repo --output json`). The closing lines normally close
+`gt issue view N -R owner/repo --json state --jq .state`). The closing lines normally close
 them on merge; for any still open (for example the PR did not target the default
 branch), close it explicitly with a pointer to the PR:
 
@@ -273,7 +273,7 @@ branch), close it explicitly with a pointer to the PR:
 gh -R owner/repo issue close N --comment "Resolved in PR #P (merged)."
 ```
 
-Use `tea issues close --repo owner/repo N` on Gitea (comment first with `tea comment`).
+Use `gt issue close N -R owner/repo --comment "<pointer to the PR>"` on Gitea.
 Then post a short comment on each partial issue
 recorded in step 4, referencing the merged PR (number or URL) and what remains:
 
@@ -281,7 +281,7 @@ recorded in step 4, referencing the merged PR (number or URL) and what remains:
 gh -R owner/repo issue comment N --body "Progress in PR #P (merged): <what was done>. Remaining: <what is left>."
 ```
 
-Use `tea comment --repo owner/repo N "<same text>"` on Gitea. If the PR did not
+Use `gt issue comment N -R owner/repo --body "<same text>"` on Gitea. If the PR did not
 merge (closed, blocked, timed out, or auto-merge pending), do not close or comment;
 say so in the report instead. Skip this step when there are no linked issues.
 

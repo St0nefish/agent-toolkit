@@ -481,6 +481,7 @@ PASS	docker --config /tmp/x info
 PASS	systemctl -H 'x' status y
 PASS	git --git-dir=/tmp/x/.git log
 PASS	cat ~/.config/tea/config.yml
+PASS	cat ~/.config/gitea-cli/hosts.yml
 PASS	cat ~/.bash_history
 ALLOW	ps -ef
 PASS	diff -r a b
@@ -532,6 +533,43 @@ PASS	tea actions runs rm 12
 PASS	tea pr 12 close
 PASS	tea issues view 12 close
 ALLOW	tea actions runs list
+ALLOW	gt pr list
+ALLOW	gt pr view 12 --json state,merged
+ALLOW	gt pr checks 12
+ALLOW	gt pr diff 12 --stat
+ALLOW	gt issue list --state open --limit 20 --json number,title
+ALLOW	gt issue view 12
+ALLOW	gt run list --commit abc123 --json id,status
+ALLOW	gt run view 12 --json jobs
+ALLOW	gt run logs 12 --failed
+ALLOW	gt repo view --json default_branch --jq .default_branch
+ALLOW	gt release list
+ALLOW	gt workflow list
+ALLOW	gt -R owner/repo pr list
+PASS	gt pr create --title x
+PASS	gt pr merge 12
+PASS	gt pr merge 12 --auto
+PASS	gt pr comment 12 --body hi
+PASS	gt issue create --title x
+PASS	gt issue close 12
+PASS	gt issue comment 12 --body hi
+PASS	gt release create --tag v1
+PASS	gt api user
+PASS	gt api -X POST repos/o/r/issues
+PASS	gt run rerun 12
+PASS	gt run cancel 12
+PASS	gt run logs 12 --output /tmp/x.zip
+PASS	gt run logs 12 --dir /tmp/x
+PASS	gt pr checks 12 --watch
+PASS	gt pr view 12 --web
+PASS	gt pr diff 12 --web
+PASS	gt pr checkout 12
+PASS	gt workflow run ci.yml
+PASS	gt auth login --host https://x
+PASS	gt --sudo bob pr list
+PASS	gt pr list --sudo bob
+PASS	gt pr view 12 --jq env
+PASS	gt pr view $(id)
 PASS	gh pr view -w 12
 PASS	gh issue view -w 7
 PASS	gh repo view -w

@@ -22,12 +22,12 @@ every job on the PR (step 6), and every job in whatever runs *after* the merge
 (step 8). Reporting success while any job is still in flight is a failure of
 this skill, even if everything eventually passes.
 
-**Detect the platform once, then call `gh` or `tea` directly.** There is no
+**Detect the platform once, then call `gh` or `gt` directly.** There is no
 wrapper. Step 1 below calls `git-wait platform` a single time; every later
 step that needs a hosted-CLI call branches on that result with an explicit
-`github:` block (`gh`) and `gitea:` block (`tea`). See the sibling `git-wait`
-skill for the full gh-vs-tea command map — don't invent flags beyond what's
-documented there.
+`github:` block (`gh`) and `gitea:` block (`gt`, the official Gitea CLI). See
+the sibling `git-wait` skill for the full gh-vs-gt command map — don't invent
+flags beyond what's documented there.
 
 ## When to use
 
@@ -85,7 +85,7 @@ Also resolve the default branch now, since both `github:` and `gitea:` need it l
 
 ```bash
 github: default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
-gitea:  default=$(tea api repos/{owner}/{repo} | jq -r .default_branch)
+gitea:  default=$(gt repo view --json default_branch --jq .default_branch)
 ```
 
 ### 2. Stage and commit
@@ -123,8 +123,7 @@ Check first:
 ```bash
 github: gh pr list --state open --json number,headRefName \
           --jq --arg b "$(git rev-parse --abbrev-ref HEAD)" '.[] | select(.headRefName==$b) | .number'
-gitea:  tea pr list --state open --output json --fields index,head \
-          | jq -r --arg b "$(git rev-parse --abbrev-ref HEAD)" '.[] | select(.head==$b) | .index'
+gitea:  gt pr list --state open --head "$(git rev-parse --abbrev-ref HEAD)" --json number --jq '.[].number'
 ```
 
 If no PR exists for the current branch:
@@ -138,17 +137,16 @@ github: gh pr create --title "..." --head "$(git rev-parse --abbrev-ref HEAD)" -
 ...
 EOF
 
-gitea:  tea pr create --title "..." --head "$(git rev-parse --abbrev-ref HEAD)" --base "$default" --description "$(cat <<'EOF'
+gitea:  gt pr create --title "..." --head "$(git rev-parse --abbrev-ref HEAD)" --base "$default" --body-file - --yes <<'EOF'
 ## Summary
 ...
 
 ## Test plan
 ...
 EOF
-)"
 ```
 
-Pull a concise title from the most recent commit message; pull the body from the commit body plus a short test plan. Append every line of `$ARGUMENTS` matching `^([Cc]loses|[Ff]ixes) #[0-9]+` verbatim to the PR body (after the test plan) so the linked issues auto-close on merge. Note `tea pr create` takes `-d`/`--description` only — no `--body`/`--body-file`.
+Pull a concise title from the most recent commit message; pull the body from the commit body plus a short test plan. Append every line of `$ARGUMENTS` matching `^([Cc]loses|[Ff]ixes) #[0-9]+` verbatim to the PR body (after the test plan) so the linked issues auto-close on merge. `gt pr create --yes` pushes an unpushed branch without prompting, which a non-interactive session needs.
 
 **If a PR already exists** (the idempotency check above found one), the
 creation-time append never ran, so reconcile the closing lines now. For each
@@ -166,15 +164,15 @@ while IFS= read -r line; do
   new+=$'\n'"$line"
 done <<<"$CLOSING"
 [ "$new" = "$body" ] || printf '%s\n' "$new" | gh pr edit N --body-file -
-# gitea: tea pulls N --output json --fields description   # read, append missing lines, then:
-tea pulls edit N --description "<existing body + missing lines>"
+# gitea: the same loop with gt in place of gh —
+#   body=$(gt pr view N --json body --jq .body)   ...   | gt pr edit N --body-file -
 ```
 
-`tea pulls edit` (alias `tea pr edit`) supports `-d`/`--description`, which
-replaces the whole body — so always send the full existing body plus the new
-lines. If the edit fails, post the missing lines as a PR comment
-(`tea comment N "Closes #N"`) and tell the user the body could not be updated,
-since a comment does not auto-close the issue on merge.
+`gt pr edit --body-file -` replaces the whole body — so always send the full
+existing body plus the new lines. If the edit fails, post the missing lines as
+a PR comment (`gh pr comment` / `gt pr comment N --body "Closes #N"`) and tell
+the user the body could not be updated, since a comment does not auto-close
+the issue on merge.
 
 ### 6. Watch CI — **every job, to completion**
 
@@ -211,15 +209,17 @@ complete:
   github: gh pr view "$(git rev-parse --abbrev-ref HEAD)" \
             --json statusCheckRollup \
             --jq '.statusCheckRollup[] | "\(.name // .context): \(.conclusion // .state // "PENDING")"'
-  gitea:  tea api "repos/{owner}/{repo}/actions/runs?limit=20" \
-            | jq -r --arg b "$(git rev-parse --abbrev-ref HEAD)" \
-                '.workflow_runs[] | select((.head_branch // .branch) == $b)
-                 | "\(.name): \(.conclusion // .status)"'
+  gitea:  gt run list --commit "$(git rev-parse HEAD)" \
+            --json workflow,status,conclusion \
+            --jq '.[] | "\(.workflow): \(.conclusion // .status)"'
   ```
+
+  The Gitea enumeration filters by commit, not branch: Gitea leaves the branch
+  empty on `pull_request` runs, so `gt run list --branch` would list nothing.
 
   `git-wait` itself exposes only `platform`, `pr wait`, and `run watch` — there
   is no `run show`/`run list` subcommand to call here, which is why this
-  enumeration goes through `gh`/`tea` directly.
+  enumeration goes through `gh`/`gt` directly.
 
 - **A green rollup that is missing a workflow you expected is not a pass.**
   If a workflow is slow to queue, the rollup can read "all success" while that
@@ -237,12 +237,14 @@ complete:
 
 ### 7. Wait for merge
 
-**Gitea has no auto-merge at all** — nothing merges until you do. On `gitea`, once
-the required checks are green (step 6 complete), merge yourself first, and only
-then run the wait below to confirm the merge landed. CI is the gate:
+**This flow never relies on Gitea scheduling a merge** — `git-wait` cannot see
+whether `gt pr merge --auto` is armed, so nothing merges until you do. On
+`gitea`, once the required checks are green (step 6 complete), merge yourself
+first, and only then run the wait below to confirm the merge landed. CI is the
+gate:
 
 ```bash
-gitea:  tea pr merge N --style merge
+gitea:  gt pr merge N --merge
 ```
 
 On `github`, if the repo's auto-merge bot will merge the PR (configured and enabled
@@ -285,7 +287,7 @@ the window. Resolve **your merge commit** and watch the runs it caused by SHA:
 
 ```bash
 github: merge_sha=$(gh pr view N --json mergeCommit --jq '.mergeCommit.oid')
-gitea:  merge_sha=$(tea api repos/{owner}/{repo}/pulls/N | jq -r .merge_commit_sha)
+gitea:  merge_sha=$(gt pr view N --json merge_commit_sha --jq .merge_commit_sha)
 ```
 
 - **Grep found nothing** → short window; `no-workflow` then confirms none:
@@ -401,9 +403,9 @@ The step-9 worktree cleanup is gated twice: it runs only when step 0 detected a 
 
 ## What NOT to do
 
-- Do **not** guess `gh`/`tea` flags — use the map in the sibling `git-wait` skill, or run `--help` to confirm.
+- Do **not** guess `gh`/`gt` flags — use the map in the sibling `git-wait` skill, or run `--help` to confirm.
 - Do **not** use plain `--force`/`-f`/`+refspec`, and do **not** force-push a shared or default branch unless the user explicitly names it; `--force-with-lease` on your own PR branch (one you created this session for this PR that no one else has pushed to) is fine.
-- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub the auto-merge bot normally merges; use `gh pr merge` / `tea pr merge` only when no bot will (always on Gitea).
+- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub the auto-merge bot normally merges; use `gh pr merge` / `gt pr merge` only when no bot will (always on Gitea in this flow).
 - Do **not** end the session on a feature branch after a merge — return to the default branch and pull.
 - Do **not** report "CI passed" off a partial check set — a rollup that is green only because a workflow has not been queued yet is not a pass. Confirm every expected check is present *and* terminal.
 - Do **not** stop watching at the merge. A release/publish/deploy workflow triggered by the merge is invisible to the PR's checks; step 8 exists specifically to catch it, and skipping it is how a failed release gets reported as a successful ship.

@@ -9,7 +9,7 @@
 # correlation when the branch-filtered lookup is empty.
 #
 # The tests exercise the pre-check fallback (terminal-state-before-sleep) so no
-# real waiting is needed. Uses mock git/tea via PATH injection.
+# real waiting is needed. Uses mock git/gt via PATH injection.
 #
 # Usage: bash tests/git-wait/test-run-watch-gitea.sh [filter]
 
@@ -30,7 +30,7 @@ trap cleanup EXIT
 MOCK_DIR=$(mktemp -d)
 
 # The branch head SHA the watcher resolves via `git rev-parse`, and the SHA the
-# (empty-branch) Gitea run reports as head_sha. They share a 12-char prefix.
+# (empty-branch) Gitea run reports as its commit. They share a 12-char prefix.
 BRANCH_SHA="abcdef1234567890abcdef1234567890abcdef12"
 RUN_SHA="abcdef1234567890ffffffffffffffffffffffff" # same first 12 chars
 
@@ -59,54 +59,67 @@ write_git_mock() {
     "  \"rev-parse feature-widget\"|\"rev-parse origin/feature-widget\") echo \"$sha\" ;;"
 }
 
-# Mock tea:
-#  - login list                → gitea platform detection
-#  - api .../actions/runs?...   → one run with EMPTY head_branch but a populated
-#                                 head_sha ($RUN_SHA), conclusion success
-#  - api .../actions/runs/<id>  → run detail (success)
-#  - api .../actions/runs/<id>/jobs → all jobs success (so _run_failed_jobs empty)
-write_tea_mock() {
-  cat >"$MOCK_DIR/tea" <<EOF
+# Mock gt:
+#  - auth status               -> gitea platform detection
+#  - run list                  -> one pull_request run with EMPTY branch but a
+#                                 populated commit ($RUN_SHA), conclusion success;
+#                                 --branch yields nothing (branch is empty, like
+#                                 the real server) and --commit filters exactly
+#  - run view <id>             -> run detail with one successful job
+#  - run logs <id> [--failed]  -> plain text log
+write_gt_mock() {
+  cat >"$MOCK_DIR/gt" <<EOF2
 #!/usr/bin/env bash
-case "\$1 \$2 \$3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
-esac
-case "\$1" in
-  api)
-    case "\$2" in
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/*/jobs)
-        echo '{"jobs":[{"id":1,"name":"build","status":"completed","conclusion":"success"}]}'
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs/*)
-        cat <<'JSON'
-{
-  "id": 1075, "status": "completed", "conclusion": "success",
-  "name": "CI", "head_branch": "", "head_sha": "$RUN_SHA",
-  "event": "pull_request", "run_started_at": "2026-06-01T12:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
-}
-JSON
-        ;;
-      repos/\\{owner\\}/\\{repo\\}/actions/runs*)
-        cat <<'JSON'
-{"workflow_runs":[
+case "\$1 \$2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "run list")
+    branch=""; commit=""
+    args=("\$@")
+    for ((i = 0; i < \${#args[@]}; i++)); do
+      case "\${args[i]}" in
+        --branch) branch="\${args[i+1]}" ;;
+        --commit) commit="\${args[i+1]}" ;;
+      esac
+    done
+    # pull_request runs carry an empty branch, so a --branch filter matches none.
+    [[ -n "\$branch" ]] && { echo '[]'; exit 0; }
+    [[ -n "\$commit" && "\$commit" != "$RUN_SHA" ]] && { echo '[]'; exit 0; }
+    cat <<'JSON'
+[
   {
     "id": 1075, "status": "completed", "conclusion": "success",
-    "name": "CI", "head_branch": "", "branch": "", "head_sha": "$RUN_SHA",
-    "event": "pull_request", "run_started_at": "2026-06-01T12:00:00Z",
+    "workflow": "CI", "branch": "", "commit": "$RUN_SHA",
+    "event": "pull_request", "created_at": "2026-06-01T12:00:00Z",
+    "started_at": "2026-06-01T12:00:00Z",
     "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
   }
-]}
+]
 JSON
-        ;;
-      *) echo "unexpected tea api call: \$2" >&2; exit 1 ;;
-    esac
+    exit 0
     ;;
-  *) echo "unexpected tea call: \$*" >&2; exit 1 ;;
-esac
-EOF
-  chmod +x "$MOCK_DIR/tea"
+  "run view")
+    cat <<'JSON'
+{
+  "id": 1075, "status": "completed", "conclusion": "success",
+  "workflow": "CI", "branch": "", "event": "pull_request",
+  "created_at": "2026-06-01T12:00:00Z", "started_at": "2026-06-01T12:00:00Z",
+  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075",
+  "jobs": [
+    {"id": 1, "name": "build", "status": "completed", "conclusion": "success",
+     "steps": [{"name": "checkout", "status": "completed", "conclusion": "success", "number": 1}]}
+  ]
 }
+JSON
+    exit 0
+    ;;
+  "run logs") echo "build: all steps ok"; exit 0 ;;
+esac
+echo "unexpected gt call: \$*" >&2
+exit 1
+EOF2
+  chmod +x "$MOCK_DIR/gt"
+}
+
 
 # ---------------------------------------------------------------------------
 # Test: empty-branch run is correlated by head_sha → status: pass
@@ -117,7 +130,7 @@ echo "── run watch: Gitea head-SHA fallback (#140) ──"
 label="run watch correlates empty-branch run via head_sha → pass"
 if ! skip_filter "$label"; then
   write_git_mock "$BRANCH_SHA"
-  write_tea_mock
+  write_gt_mock
 
   exit_code=0
   output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch --branch feature-widget \
@@ -138,7 +151,7 @@ fi
 label="run watch: SHA mismatch does not blanket-match → no-workflow"
 if ! skip_filter "$label"; then
   write_git_mock "0000000000000000000000000000000000000000" # different prefix
-  write_tea_mock
+  write_gt_mock
 
   exit_code=0
   output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch --branch feature-widget \

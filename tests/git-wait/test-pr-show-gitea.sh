@@ -3,24 +3,20 @@
 # normalizer (the private `_pr_show` function), exercised through the public
 # `pr wait` surface.
 #
-# Regression test for #140: `tea pr list`'s JSON omits the `merged` boolean
-# and `merged_at` timestamp and emits `mergeable` as a string, so a merged PR
-# reported merged:false / mergedAt:null and consumers thought it was still
-# open. The fix fetches the PR detail via
-# `tea api repos/{owner}/{repo}/pulls/<n>` and derives the merge fields from
-# it. `_pr_show` is no longer a public subcommand (`pr show <N>` was removed
-# along with the rest of the CLI-wrapper surface) but its normalizer is still
-# load-bearing inside `pr wait`'s poll loop, so these tests drive it from
-# there.
+# Regression test for #140: a merged PR must be reported merged, never as
+# still open. `_pr_show` is no longer a public subcommand (`pr show <N>` was
+# removed along with the rest of the CLI-wrapper surface) but its normalizer
+# is still load-bearing inside `pr wait`'s poll loop, so these tests drive it
+# from there.
 #
 # The regression is proved by deliberately mismatching the two data sources:
-# `tea pr list` (used only to resolve branch → PR number) reports state=open,
-# merged=false — the stale/unreliable shape #140 was about — while
-# `tea api .../pulls/<n>` (the fix) reports merged=true. If `pr wait` ever
-# regresses to trusting `pr list`'s own state again, these tests will report
-# the PR as still open instead of merged.
+# `gt pr list` (used only to resolve branch → PR number) reports state=open,
+# merged=false — the stale shape #140 was about — while
+# `gt pr view <n>` reports state=merged, merged=true. If `pr wait` ever
+# trusts `pr list`'s own state, these tests will report the PR as still open
+# instead of merged.
 #
-# Uses mock git/tea scripts via PATH injection.
+# Uses mock git/gt scripts via PATH injection.
 #
 # Usage: bash tests/git-wait/test-pr-show-gitea.sh [filter]
 
@@ -57,70 +53,71 @@ skip_filter() {
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
 write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
 
-# write_tea_mock <pr-list-state> <pr-list-merged> <pulls-detail-body-or-"FAIL">
+# write_gt_mock <pr-list-state> <pr-list-merged> <pr-view-body-or-"FAIL">
 #
-# pr list (branch resolution only) always reports the STALE shape (#140):
-# state=open, merged=false, mergeable as a bare string. pulls/7 (the fix path)
-# returns whatever detail body is passed in — the source of truth pr wait
-# must actually use.
-write_tea_mock() {
+# pr list (branch resolution only) reports the STALE shape (#140) given by the
+# first two args (callers pass open/false). `pr view 7` returns whatever body
+# is passed in — the source of truth pr wait must actually use.
+write_gt_mock() {
   local list_state="$1" list_merged="$2" detail="$3"
-  cat >"$MOCK_DIR/tea" <<EOF
+  cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
-case "\$1 \$2 \$3" in
-  "login list --output") echo '[{"url":"https://git.stonefish.tech"}]'; exit 0 ;;
-  "pr list --output")
-    echo '[{"index":7,"title":"Add widget","body":"","state":"$list_state","head":"feature-widget","base":"master","author":"stonefish","labels":[],"assignees":[],"mergeable":null,"created":"2026-05-31T09:00:00Z","updated":"2026-06-01T10:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/7"}]'
+case "\$1 \$2" in
+  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "pr list")
+    echo '[{"number":7,"title":"Add widget","body":"","state":"$list_state","author":"stonefish","head":"feature-widget","base":"master","labels":[],"assignees":[],"mergeable":false,"merged":$list_merged,"created_at":"2026-05-31T09:00:00Z","updated_at":"2026-06-01T10:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/7"}]'
     exit 0
     ;;
-esac
-case "\$1:\$2" in
-  api:repos/{owner}/{repo}/pulls/7)
+  "pr view")
+    if [[ "\$3" == "7" ]]; then
 EOF
   if [[ "$detail" == "FAIL" ]]; then
-    cat >>"$MOCK_DIR/tea" <<'EOF'
-    echo "404 Not Found" >&2; exit 1 ;;
+    cat >>"$MOCK_DIR/gt" <<'EOF'
+      echo "404 Not Found" >&2; exit 1
 EOF
   else
     {
-      echo "    cat <<'JSON'"
+      echo "      cat <<'JSON'"
       echo "$detail"
       echo "JSON"
-      echo "    ;;"
-    } >>"$MOCK_DIR/tea"
+      echo "      exit 0"
+    } >>"$MOCK_DIR/gt"
   fi
-  cat >>"$MOCK_DIR/tea" <<'EOF'
-  *) echo "unexpected tea call: $*" >&2; exit 1 ;;
+  cat >>"$MOCK_DIR/gt" <<'EOF'
+    fi
+    ;;
 esac
+echo "unexpected gt call: $*" >&2
+exit 1
 EOF
-  chmod +x "$MOCK_DIR/tea"
+  chmod +x "$MOCK_DIR/gt"
 }
 
 # ---------------------------------------------------------------------------
-# Test: pr wait reports merged via the REST-fetched detail even though the
+# Test: pr wait reports merged via `gt pr view` even though the
 # list-based lookup (the pre-#140 source) still shows the PR as open.
 # ---------------------------------------------------------------------------
 
-echo "── pr show normalizer (via pr wait): Gitea REST merge fields (#140) ──"
+echo "── pr show normalizer (via pr wait): Gitea merge fields (#140) ──"
 
-label="pr wait reports status: merged from REST detail, not from stale pr-list state"
+label="pr wait reports status: merged from pr view, not from stale pr-list state"
 if ! skip_filter "$label"; then
-  write_tea_mock "open" "false" '{
+  write_gt_mock "open" "false" '{
   "number": 7,
   "title": "Add widget",
   "body": "body text",
-  "state": "closed",
+  "state": "merged",
   "merged": true,
   "merged_at": "2026-06-01T10:00:00Z",
   "mergeable": true,
-  "user": {"login": "stonefish"},
-  "head": {"ref": "feature-widget"},
-  "base": {"ref": "master"},
-  "labels": [{"name": "enhancement"}],
-  "assignees": [{"login": "stonefish"}],
+  "author": "stonefish",
+  "head": "feature-widget",
+  "base": "master",
+  "labels": ["enhancement"],
+  "assignees": ["stonefish"],
   "created_at": "2026-05-31T09:00:00Z",
   "updated_at": "2026-06-01T10:00:00Z",
-  "html_url": "https://git.stonefish.tech/owner/repo/pulls/7"
+  "url": "https://git.stonefish.tech/owner/repo/pulls/7"
 }'
 
   exit_code=0
@@ -151,13 +148,13 @@ fi
 
 label="pr wait progress log shows state=open merged=false for an open PR"
 if ! skip_filter "$label"; then
-  write_tea_mock "open" "false" '{
+  write_gt_mock "open" "false" '{
   "number": 7, "title": "WIP", "body": "", "state": "open",
   "merged": false, "merged_at": null, "mergeable": true,
-  "user": {"login": "stonefish"}, "head": {"ref": "feature-widget"}, "base": {"ref": "master"},
+  "author": "stonefish", "head": "feature-widget", "base": "master",
   "labels": [], "assignees": [],
   "created_at": "2026-05-31T09:00:00Z", "updated_at": "2026-05-31T09:00:00Z",
-  "html_url": "https://git.stonefish.tech/owner/repo/pulls/7"
+  "url": "https://git.stonefish.tech/owner/repo/pulls/7"
 }'
 
   exit_code=0
@@ -173,15 +170,15 @@ if ! skip_filter "$label"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Test: REST fetch failure degrades to unknown-state retries (never aborts
+# Test: pr view failure degrades to unknown-state retries (never aborts
 # the poll loop) — after 3 consecutive unknown reads, pr wait reports
 # status: error rather than looping forever or crashing on the `die` inside
 # the private normalizer.
 # ---------------------------------------------------------------------------
 
-label="pr wait: REST fetch failure degrades to unknown state → status: error after 3 attempts"
+label="pr wait: pr view failure degrades to unknown state → status: error after 3 attempts"
 if ! skip_filter "$label"; then
-  write_tea_mock "open" "false" "FAIL"
+  write_gt_mock "open" "false" "FAIL"
 
   exit_code=0
   output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" pr wait --branch feature-widget \
