@@ -317,6 +317,9 @@ tier_case "lenient: zsh \${=var} (unparseable) defers" PASS "" auto 'gt ${=c} -h
 tier_case "standard: zsh \${=var} (unparseable) still asks" ASK standard default 'gt ${=c} -h'
 tier_case "lenient: unparseable bash -c payload defers" PASS "" auto "bash -c 'echo ('"
 tier_case "lenient: danger id after unparseable payload still asks" ASK "" auto "bash -c 'echo ('; zfs destroy tank/data"
+tier_case "lenient: later payload still asks after a deferred one" ASK "" auto "bash -c 'echo ('; bash -c 'zfs destroy tank/data'"
+tier_case "lenient: deferred payload does not defer a write-check ask" ASK "" auto "bash -c 'echo ('; echo x > rc"
+tier_case "lenient: write-check ask before a deferred payload still asks" ASK "" auto "echo x > rc; bash -c 'echo ('"
 tier_case "lenient: never turns a demoted ask into an allow" PASS "" auto 'docker rm -f web && ls'
 rm -f "$CLAUDE_CONFIG_DIR/permission-audit.jsonl"
 run_gate "$(payload 'docker rm -f web' auto)"

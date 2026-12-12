@@ -1016,6 +1016,7 @@ done
 # failed allow check above only loses the allow, so it passes through.
 if ((${#writes[@]} > 0)); then
   rc=0
+  DEFERRABLE=0 # a deferred payload must not defer the write-check ask
   resolve_check "${writes[@]}" || rc=$?
   case "$rc" in
     0) [[ "${RES[0]}" == ASK ]] && emit "${RES[2]}" "${RES[3]}" ;;
