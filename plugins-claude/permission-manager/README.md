@@ -796,8 +796,10 @@ one note per session.
 `docker-rm-force`, `docker-obj-rm-force`, `git-c-exec-key`, `git-config-exec-key`.
 Never demoted: persistence, zfs/zpool, secret upload, force push, `reset --hard`,
 device and filesystem wipes, power and firewall rules, downloads piped to a shell,
-and every structural ask (`oversize`, `parse-error`, `engine-error`,
-`write-check`). A demoted ask is never an allow, and its payloads and write
+and `write-check`. Asks the hook could not analyse (`oversize`, `parse-error`,
+`engine-error`) are deferred too, so zsh-only syntax such as `${=var}` (which
+shfmt cannot parse) goes to the classifier instead of prompting; they still ask
+in `standard` and `strict`. A demoted ask is never an allow, and its payloads and write
 targets are still checked. Each demotion is logged with decision `defer-tier`.
 
 ## Audit log

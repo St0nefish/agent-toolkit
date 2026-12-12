@@ -392,6 +392,7 @@ check_res() {
 # lost. REASON is gate text: no quotes, backslashes or control characters.
 ask_reason() {
   RES=()
+  DEFERRABLE=${2:-0}
   # shellcheck disable=SC2016 # $why is a jq variable
   mapfile -d '' -t RES < <("${TO[@]}" jq -n -j -L "$HERE" "${BASE_ARGS[@]}" --arg why "$1" \
     'include "pathclass"; render("ASK"; $why; [])' 2>/dev/null)
@@ -402,7 +403,7 @@ ask_reason() {
 # oversize WHY — sets RES to an ASK: a command too large to analyse within the
 # hook timeout must not lose a danger ask by falling through. Never an allow.
 oversize() {
-  ask_reason "permission-manager: command too large to analyse ($1) [oversize]"
+  ask_reason "permission-manager: command too large to analyse ($1) [oversize]" 1
 }
 
 # engine_failed RC — RES holds the output and stderr of an engine run that
@@ -422,7 +423,7 @@ engine_failed() {
   elif [[ "$msg" == *"shfmt operator probe failed"* || "$msg" == *"parse error: "* ]]; then
     return 1
   else
-    ask_reason "permission-manager: could not analyse command (engine exit $1) [engine-error]"
+    ask_reason "permission-manager: could not analyse command (engine exit $1) [engine-error]" 1
   fi
 }
 
@@ -437,6 +438,7 @@ engine_failed() {
 classify() {
   local ast rc
   RES=()
+  DEFERRABLE=0
   if ((HAVE_HEAD)); then
     ast=$({
       "${TP[@]}" shfmt -ln bash --tojson <<<"$PROBE$1" 2>&1 || printf '\n#PMRC%s' "$?"
@@ -465,7 +467,7 @@ classify() {
     # bash runs every complete statement before the one with the syntax error
     # (`git push -f` then a stray `(`), and shfmt rejects some syntax bash
     # accepts (`! ! cmd`), so a parse failure is an ask, never a passthrough.
-    ask_reason "permission-manager: could not parse command (shfmt exit $rc) [parse-error]"
+    ask_reason "permission-manager: could not parse command (shfmt exit $rc) [parse-error]" 1
     return
   fi
   # shfmt exited 0 but printed no JSON object: an unsupported shfmt, which
@@ -834,7 +836,8 @@ demote_deletes() {
 # flags and are mostly benign in practice. Everything else keeps asking:
 # persistence, zfs/zpool, secret upload, history rewrites on a remote, reset
 # --hard, device and filesystem wipes, power, firewall and every structural ask
-# (oversize, parse-error, engine-error, write-check).
+# (write-check). Structural asks the hook could not analyse (oversize,
+# parse-error, engine-error) are deferred too, see structural_defer.
 LENIENT_IDS=" interp-inline-exec fs-rm-recursive-broad git-branch-force-delete git-branch-delete-force
  git-worktree-remove-force docker-rm-force docker-obj-rm-force git-c-exec-key git-config-exec-key "
 
@@ -857,8 +860,21 @@ tier_demote() {
   return 0
 }
 
+# structural_defer — RES holds an ASK from ask_reason. In the lenient tier a
+# structural ask the hook could not analyse (oversize, parse-error, engine-error)
+# is handed to the normal permission flow instead of prompting: logs it as
+# `defer-tier` and returns 0. Never an allow. Write-check asks do not defer.
+structural_defer() {
+  local aud
+  [[ "$TIER" == lenient && "${DEFERRABLE:-0}" == 1 ]] || return 1
+  aud=$("${TO[@]}" jq -c '.decision = "defer-tier"' <<<"${RES[3]}" 2>/dev/null) && [[ -n "$aud" ]] && audit_write "$aud"
+  [[ -n "${PM_GATE_DEBUG:-}" ]] && printf 'tier-deferred: %s\n' "${RES[1]}" >&2
+  return 0
+}
+
 emit() { # emit HOOK_JSON AUDIT_JSON
   local out="$1" flat
+  if structural_defer; then exit 0; fi
   audit_write "$2"
   # Copilot reads flat fields; the engine renders Claude's nested hookSpecificOutput.
   if [[ "$HOST" == copilot ]]; then
@@ -982,7 +998,10 @@ while ((${#queue[@]} > 0 && seen < MAX_PAYLOADS)); do
   [[ -n "$text" ]] || continue
   classify "$text" "$depth" || continue
   case "${RES[0]}" in
-    ASK) tier_demote || emit "${RES[2]}" "${RES[3]}" ;;
+    ASK)
+      structural_defer && continue # payload not analysable: defer, keep the rest
+      tier_demote || emit "${RES[2]}" "${RES[3]}"
+      ;;
     DENY) emit "${RES[2]}" "${RES[3]}" ;;
   esac
   cands=() gits=()
@@ -997,6 +1016,7 @@ done
 # failed allow check above only loses the allow, so it passes through.
 if ((${#writes[@]} > 0)); then
   rc=0
+  DEFERRABLE=0 # a deferred payload must not defer the write-check ask
   resolve_check "${writes[@]}" || rc=$?
   case "$rc" in
     0) [[ "${RES[0]}" == ASK ]] && emit "${RES[2]}" "${RES[3]}" ;;
