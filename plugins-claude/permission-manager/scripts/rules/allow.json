@@ -1685,6 +1685,12 @@
         "in": ["pr", "issue", "run", "repo", "release", "workflow"]
       },
       {
+        "lead_only": {
+          "before": 2,
+          "flags": ["--repo", "-R", "--remote", "--host"]
+        }
+      },
+      {
         "pos": 2,
         "in": [
           "list",

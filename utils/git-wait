@@ -345,7 +345,8 @@ _run_list() {
       # Gitea leaves the branch empty on `pull_request` runs, so --branch
       # correlates nothing for a PR branch (#103); callers fall back to
       # head_sha correlation (see _runs_for_branch). --commit is exact, but
-      # gt takes only a full SHA, so a short one is prefix-matched client-side.
+      # gt takes only a full SHA, so anything shorter is prefix-matched
+      # client-side (run watch always expands to a full SHA first).
       args=(--json "id,status,conclusion,workflow,branch,commit,event,created_at,started_at,url" --limit "$limit")
       [[ -n "$status" ]] && args+=(--status "$status")
       [[ -n "$branch" ]] && args+=(--branch "$branch")
@@ -366,7 +367,7 @@ _run_list() {
         }]
         | ($ENV.GW_RUN_SHA // "") as $s
         | if $s == "" then . else
-            [.[] | select(.head_sha != "" and (.head_sha[0:12]) == ($s[0:12]))]
+            [.[] | select(.head_sha != "" and (.head_sha | startswith($s)))]
           end
       ' env NO_COLOR=1 gt run list "${args[@]}"
       ;;
@@ -712,8 +713,8 @@ case "$cmd:$sub" in
     # one returns zero rows with no error, which this watcher would report as
     # "no-workflow" rather than as the caller's mistake. Expand a short SHA via
     # git when the commit is local, and refuse it outright when it is not,
-    # rather than silently watching nothing. (Gitea matches client-side on the
-    # first 12 chars, so a full SHA is correct there too.)
+    # rather than silently watching nothing. (`gt run list --commit` also wants
+    # the full SHA, so a full SHA is correct there too.)
     if [[ -n "$sha" && ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
       _full_sha=$(git rev-parse --verify --quiet "${sha}^{commit}" 2>/dev/null) || _full_sha=""
       if [[ "$_full_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then

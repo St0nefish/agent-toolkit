@@ -27,14 +27,14 @@ open issues instead, use `/session:issue`.
    **Related issues (freeform only).** If the description names no issue, check the
    open issues for ones clearly related to the work
    (`gh issue list --state open --limit 100 --json number,title,body,labels`, or
-   `tea issues list --state open --limit 100 --output json` on Gitea). If any exist,
+   `gt issue list --state open --limit 100 --json number,title,body,labels` on Gitea). If any exist,
    offer them and link the ones the user picks (treat them as referenced issues in
    step 3); if none or the lookup is unavailable, continue freeform silently.
 
 3. **Validate issues and pick a base branch name:**
    - **References an existing issue** (e.g. "#42") → fetch it (`gh issue view <N>
-     --json number,title,body,state,labels,comments` / `tea issues <N> --output
-     json`). If the fetch fails, it is not open, or it is a pull request, tell the
+     --json number,title,body,state,labels,comments` / `gt issue view <N>
+     --json number,title,body,state,labels`). If the fetch fails, it is not open, or it is a pull request, tell the
      user and drop it or stop. Warn and ask first if it is already claimed (listed in
      `git config --get-regexp 'branch\..*\.session-issues'` or has an open PR).
      Derive the type from labels (compare the last path segment, case-insensitively;

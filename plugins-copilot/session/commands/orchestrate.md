@@ -15,13 +15,14 @@ The workflow has seven phases. Two have hard user gates (Refine and Execute). Th
 
 - `$ARGUMENTS` — optional initial description. If empty and no context inherited from `/session:start`, ask the user to describe the feature before starting Phase 1.
 - Inherited context — if invoked after `/session:start` or `/session:issue`, the branch is already created and the issue/description is known. Do not re-ask for a description.
-- Issue refs (`#N`) in `$ARGUMENTS` with no prior `/session:start` run in this session — there is no inherited context. Fetch each issue (`gh issue view <N> --json number,title,body,state,labels` / `tea issues <N> --output json`), check it is open and not a pull request, derive the description from it, and record one closing line per issue (`Fixes #N` for `bug` issues, `Closes #N` otherwise) with `git config "branch.$(git branch --show-current).session-issues" "Closes #12,Fixes #13"` before Phase 1.
+- Issue refs (`#N`) in `$ARGUMENTS` with no prior `/session:start` run in this session — there is no inherited context. Fetch each issue (`gh issue view <N> --json number,title,body,state,labels` / `gt issue view <N> --json number,title,body,state,labels`), check it is open and not a pull request, derive the description from it, and record one closing line per issue (`Fixes #N` for `bug` issues, `Closes #N` otherwise) with `git config "branch.$(git branch --show-current).session-issues" "Closes #12,Fixes #13"` before Phase 1.
 
 ### Phase 0 — Detect existing context
 
 Orchestrate persists its state under the git dir so a later session can resume. Define `STATE=$(git rev-parse --git-path session-orchestrate)`; the files are `$STATE/spec.md`, `$STATE/plan.md`, and `$STATE/chunks.json` (the approved chunk plan once divided). Branch names and commit messages are **not** evidence of prior orchestrate work — only these files are.
 
 1. If `$STATE` does not exist or has none of the files, there is nothing to resume: skip the menu and proceed to Phase 0b with a fresh run.
+
 2. Otherwise ask via `AskUserQuestion`, offering only the options the existing files can honour:
    - **Resume from Plan** — needs `spec.md`; re-use the saved spec, regenerate the plan
    - **Resume from Divide** — needs `plan.md`; plan is good, re-chunk and execute

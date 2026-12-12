@@ -60,8 +60,7 @@ your own description instead, use `session-start`.
 
    Then `COUNT=$(jq length "$tmp")`. Use this `COUNT` for the pick step — never ask
    the model to count. Also compute the **deferred** issue numbers in the shell (an
-   issue is deferred when any label's last path segment is `deferred`, case-insensitive;
-   Gitea's number field is `index`):
+   issue is deferred when any label's last path segment is `deferred`, case-insensitive):
 
    ```bash
    DEFERRED=$(jq -c '[.[] | select(any((.labels // [])[]; (.name // .) | test("(^|/)deferred$"; "i"))) | (.number // .index)]' "$tmp")
@@ -72,9 +71,9 @@ your own description instead, use `session-start`.
    Otherwise launch an `Agent` (`agent: general-purpose`, `model: haiku`)
    with the scratch file path, `DEFERRED`, and this prompt:
 
-   > Read the JSON array of open issues in `<path>` (GitHub calls the issue number
-   > `number` and the age field `createdAt`; Gitea calls them `index` and `created` —
-   > treat them the same). The deferred issue numbers are `<DEFERRED>`. Rank ALL
+   > Read the JSON array of open issues in `<path>` (both platforms call the issue
+   > number `number`; the age field is `createdAt` on GitHub and `created_at` on
+   > Gitea — treat them the same). The deferred issue numbers are `<DEFERRED>`. Rank ALL
    > issues by priority, highest first:
    >
 > - Labels indicating urgency: `critical`, `blocker`, `high-priority`, `bug` rank higher

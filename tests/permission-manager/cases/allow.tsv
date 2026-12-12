@@ -570,6 +570,18 @@ PASS	gt --sudo bob pr list
 PASS	gt pr list --sudo bob
 PASS	gt pr view 12 --jq env
 PASS	gt pr view $(id)
+ALLOW	gt --host https://git.example.org pr list
+PASS	gt run --failed logs rerun 12
+PASS	gt run --failed view rerun
+PASS	gt run --timestamps logs delete 12
+PASS	gt pr --stat diff merge view
+PASS	gt pr --comments view close view
+PASS	gt pr --required checks merge view
+PASS	gt issue --comments view close 12
+PASS	GITEA_TOKEN=x GITEA_INSTANCE_URL=https://evil.example/x gt repo view o/r
+PASS	GITEA_CLI_HOST=https://evil.example gt pr list
+PASS	GITEA_CLI_USER=admin gt pr list
+PASS	TEA_X=1 tea pr list
 PASS	gh pr view -w 12
 PASS	gh issue view -w 7
 PASS	gh repo view -w

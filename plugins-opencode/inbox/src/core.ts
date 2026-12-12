@@ -130,7 +130,7 @@ const PASS_ITEMS: Record<PassKind, keyof Snapshot["items"]> = {
 export function reconsiderProcedure(cli: string, sid: string): string {
 	const p = `bash ${cli} --session ${sid}`
 	return (
-		`RECONSIDER (do this first, without asking the user anything). Check every open item below against the conversation so far and the live state; look it up (git log, git status, gh or tea, the file the item names) rather than recalling it. ` +
+		`RECONSIDER (do this first, without asking the user anything). Check every open item below against the conversation so far and the live state; look it up (git log, git status, gh or gt, the file the item names) rather than recalling it. ` +
 		`Question the user already answered in chat: ${p} answer Q<n> --note '<evidence>'. ` +
 		`Never close a question on your own reading that the work it gated was dropped or done another way (it was parked because a guess was unsafe); leave it open and ${p} update Q<n> --context '<what changed>'. ` +
 		`Decision the user already approved or redirected in chat, with any redirect already applied: ${p} resolve D<n> --note '<evidence>'. ` +

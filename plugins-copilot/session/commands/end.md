@@ -18,14 +18,14 @@ stopping again.
 available (the `git-tools` plugin is not installed), say so and stop before doing
 any docs or review work.
 
-Then detect the hosting platform (`github.com` remote → `gh`; a host matching a
-configured `tea` login → `tea`). If detection fails, stop and tell the user, or
+Then detect the hosting platform (`github.com` remote → `gh`; a
+host `gt` is logged in to → `gt`). If detection fails, stop and tell the user, or
 offer to proceed locally without the issue and PR steps (skip steps 4, 6 and 7 and do not
 run ship); in that mode step 5 offers only **Done** and **Make changes first**,
 leaves the issue lines out of the summary, and step 8 reports the local state
 instead of a PR. On success, capture `owner/repo` now (`gh repo view --json
 nameWithOwner -q .nameWithOwner`, or parse `git remote get-url origin`) and use
-`gh -R owner/repo` / `tea --repo owner/repo` for every later issue command, so they
+`gh -R owner/repo` / `gt -R owner/repo` for every later issue command, so they
 still work after ship removes the worktree.
 
 Work from what you already know about this session. **Do not** start by running
@@ -127,19 +127,22 @@ Decide which issues this work resolves.
       valid answer).
 
    Fetch just those (`gh -R owner/repo issue view N --json
-   number,title,body,state` on GitHub, or `tea issues N --repo owner/repo --output
-   json` on Gitea). Optionally list open issues to **suggest** title-overlap
+   number,title,body,state` on GitHub, or `gt issue view N -R owner/repo --json
+   number,title,body,state` on Gitea). Optionally list open issues to **suggest** title-overlap
    candidates (`gh -R owner/repo issue list --state open --limit 20 --json
-   number,title`; `tea issues list --repo owner/repo --limit 20`); treat these as
+   number,title`; `gt issue list -R owner/repo --limit 20 --json number,title`); treat these as
    suggestions needing the user's confirmation, never the silent primary path.
+
 2. Classify each as **resolved** (the diff fully addresses it), **partial**
    (progress but not done), or **unrelated**. Read an issue body only when the
    title is ambiguous.
+
 3. Resolved → will be closed via the PR. Partial → leave open and write down the list of partial issue numbers
    now (with a one-line note of the progress made on each), so it survives the
    ship step; the comment is posted in step 7 after the merge. If the call is
    genuinely unclear, ask once via `AskUserQuestion`, batched across all unclear
    issues.
+
 4. If something should be pushed through to completion and is small, finish it
    now with **one** extra pass (steps 2-3 once more, no further loop) rather than
    leaving it open; anything still unfinished stays open as partial.
@@ -201,7 +204,7 @@ closing lines the PR body must contain — `Fixes #N` for bugs, `Closes #N`
 otherwise, one per resolved issue, each on its own line — and say the PR body
 should summarize the review and docs changes. Once the PR exists, confirm its body
 carries every closing line (`gh -R owner/repo pr view <PR> --json body -q .body`; on
-Gitea `tea pr <PR> --repo owner/repo`); if one is missing, add it (`gh pr edit
+Gitea `gt pr view <PR> -R owner/repo --json body --jq .body`); if one is missing, add it (`gh pr edit
 --body`) before the merge lands.
 
 The user's go covers the whole lifecycle: watch CI, fix forward a failure clearly
@@ -220,7 +223,7 @@ command here. Always use the `-R owner/repo` / `--repo` form captured in preflig
 
 Only after ship reports the PR merged, first confirm every resolved issue from step 4
 actually closed: `gh -R owner/repo issue view N --json state -q .state` (Gitea:
-`tea issues N --repo owner/repo --output json`). The closing lines normally close
+`gt issue view N -R owner/repo --json number,title,body,state`). The closing lines normally close
 them on merge; for any still open (for example the PR did not target the default
 branch), close it explicitly with a pointer to the PR:
 
@@ -228,7 +231,7 @@ branch), close it explicitly with a pointer to the PR:
 gh -R owner/repo issue close N --comment "Resolved in PR #P (merged)."
 ```
 
-Use `tea issues close --repo owner/repo N` on Gitea (comment first with `tea comment`).
+Use `gt issue close N -R owner/repo --comment "<pointer to the PR>"` on Gitea.
 Then post a short comment on each partial issue
 recorded in step 4, referencing the merged PR (number or URL) and what remains:
 
@@ -236,7 +239,7 @@ recorded in step 4, referencing the merged PR (number or URL) and what remains:
 gh -R owner/repo issue comment N --body "Progress in PR #P (merged): <what was done>. Remaining: <what is left>."
 ```
 
-Use `tea comment --repo owner/repo N "<same text>"` on Gitea. If the PR did not
+Use `gt issue comment N -R owner/repo --body "<same text>"` on Gitea. If the PR did not
 merge (closed, blocked, timed out, or auto-merge pending), do not close or comment;
 say so in the report instead. Skip this step when there are no linked issues.
 
@@ -251,6 +254,6 @@ report, not a further confirmation stop.
 
 ### Notes
 
-- Use direct `git`/`gh`/`tea` commands rather than plugin helper-script paths;
+- Use direct `git`/`gh`/`gt` commands rather than plugin helper-script paths;
   Copilot CLI does not guarantee plugin-root environment variables inside Bash
   tool invocations.
