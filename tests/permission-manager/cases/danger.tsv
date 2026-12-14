@@ -5,9 +5,9 @@ ASK	git push --force-if-includes origin main
 ASK	git push --force-with-lease=main:abc123 origin main
 ASK	git push --prune origin
 ASK	git push -d origin feature
-ASK	git push origin -fu feature
+PASS	git push origin -fu feature
 ASK	git push --forc origin
-ASK	git push origin +refs/heads/x:refs/heads/x
+PASS	git push origin +refs/heads/x:refs/heads/x
 ASK	git --no-pager push -f
 ASK	git -C d --git-dir=x push --force
 ASK	git push origin :

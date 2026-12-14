@@ -256,7 +256,7 @@ All rules are data in `scripts/rules/`:
 | `{"pattern_re": re}`, `{"pattern_not_re": re}` | the pattern operand(s) match / do not match |
 | `{"broad_target": {"set": "rm" or "system", "from": n}}` | a positional from n is `/`, `~`, a top-level directory, a broad glob, an ancestor of the working directory (`rm` set), or unresolved (`rm` set) |
 | `{"git_c_re": re}` | a `git -c`/`--config-env` key matches |
-| `{"push_target_re": re}` | `git push` only: any refspec destination (the `dst` of `src:dst`, or the bare ref; a leading `+` is ignored; a glob destination always counts as a match) matches. With no refspec (or `HEAD`), the branch the push would update is tested: `@{push}` of the hook's working directory, else its current branch. That target is read only when the whole command is one plain `git push` (no `cd`, `-C`, branch switch, env prefix, quoting or compound command), and `--all`/`--mirror`/`--tags` pushes never use it; otherwise it is unresolved. When the target cannot be resolved the clause holds, so the rule asks. Not allowed in `allow` entries or under `not` |
+| `{"push_target_re": re}` | `git push` only: any refspec destination (the `dst` of `src:dst`, or the bare ref; a leading `+` is ignored; a glob destination always counts as a match) matches. With no refspec (or `HEAD`), the branch the push would update is tested: `@{push}` of the hook's working directory, else its current branch. That target is read only when the whole command is one plain `git push` (no `cd`, `-C`, branch switch, env prefix, quoting or compound command), and `--all`/`--mirror`/`--tags` pushes never use it; otherwise it is unresolved. A push whose arguments come from `xargs`/`find -exec` is always unresolved. When the target cannot be resolved the clause holds, so the rule asks. Not allowed in `allow` entries or under `not` |
 | `{"flag_with_pos": {"flags": [...], "pos_re": re}}` | one of the flags is present and some positional matches (`git push --tags` with a tag-looking ref; `gh api -X POST` with a path containing `/releases`) |
 | `{"not": [clauses]}` | not all of the clauses hold |
 
@@ -381,8 +381,18 @@ Danger (all ask; there is no deny rule):
   `git-branch-delete-force`, `git-tag-delete`, `git-reflog-expire`,
   `git-gc-prune-now`, `git-prune`, `git-filter-history`,
   `git-update-ref-delete`, `git-rebase-exec`,
-  `git-config-exec-key`, `git-c-exec-key`. A plain `git push` to any branch,
-  including `master`, is not dangerous. `git-branch-force-delete` passes
+  `git-config-exec-key`, `git-c-exec-key`.
+  `git-push-force` and `git-push-plus-refspec` ask only when the push target
+  is `main` or `master` (also as `heads/…` or `refs/heads/…`), looks like a
+  tag (`refs/tags/…`, a literal `tag`, or a name starting `v<digit>` or
+  `<digits>.`), or cannot be resolved (`--all`, `--repo`, globs, `-C`,
+  compound or multi-line commands, `xargs`). A force push to any other branch
+  passes through. With no refspec (or `HEAD`) the target is the checked-out
+  branch's `@{push}`; that is wrong under `push.default=matching` or a
+  `remote.<name>.push` config, and a tag with a plain name (`stable`) cannot be
+  told from a branch. Protect other branches (`develop`, `release/*`) with a
+  user-layer danger rule using `push_target_re`. A plain `git push` to any
+  branch, including `master`, is not dangerous. `git-branch-force-delete` passes
   through instead when the repository state proves the delete loses nothing
   (see "State-checked branch deletes"). `git worktree remove --force` is
   not dangerous either: it is allowed (`git-worktree-remove` below).
@@ -801,7 +811,7 @@ one note per session.
 (`gate.sh`): `interp-inline-exec`, `fs-rm-recursive-broad`,
 `git-branch-force-delete`, `git-branch-delete-force`, `git-worktree-remove-force`,
 `docker-rm-force`, `docker-obj-rm-force`, `git-c-exec-key`, `git-config-exec-key`.
-Never demoted: persistence, zfs/zpool, secret upload, force push, `reset --hard`,
+Never demoted: persistence, zfs/zpool, secret upload, force push (to a default branch), `reset --hard`,
 device and filesystem wipes, power and firewall rules, downloads piped to a shell,
 and `write-check`. Asks the hook could not analyse (`oversize`, `parse-error`,
 `engine-error`) are deferred too, so zsh-only syntax such as `${=var}` (which

@@ -193,6 +193,7 @@ esac
 # never to an empty table.
 SHIPPED_RULES="$RULES"
 PUSH_TARGET=""
+PUSH_HEAD=""
 layer_files=() layer_names=()
 REPO_TOP="" REPO_TOP_DONE=""
 add_layer() { # add_layer NAME DIR
@@ -293,18 +294,23 @@ resolve_layers() {
     msg=$(jq -r '.[] | "\(.path): \(.msg)"' "$dir/errors.json" 2>/dev/null | head -n 5)
     [[ -n "$msg" ]] && note_rules "rule file problems (those files or entries are skipped): ${msg//$'\n'/; }"
   fi
-  # The push target is the hook's working directory's branch, so it is only
-  # trusted when the whole command is one plain `git push` (no cd, -C, branch
-  # switch, env prefix, quoting or compound). Anything else leaves it empty, and
-  # push_target_re then holds (the rule asks).
-  local push_re=$'^[[:space:]]*git[[:space:]]+push([[:space:]]+[^;&|<>$`(){}"\'\\\\]*)?[[:space:]]*$'
-  if [[ -e "$dir/uses-push-target" && "$CMD" =~ $push_re ]]; then
-    local pt
-    pt=$("${TO[@]}" git -C "$HOOK_CWD" rev-parse --abbrev-ref --symbolic-full-name '@{push}' 2>/dev/null) && pt="${pt#*/}" ||
-      pt=$("${TO[@]}" git -C "$HOOK_CWD" symbolic-ref --short HEAD 2>/dev/null) || pt=""
-    PUSH_TARGET="$pt"
-  fi
   return 0
+}
+
+# The push target is the hook's working directory's branch, so it is only
+# trusted when the whole command is one plain `git push` (no cd, -C, branch
+# switch, env prefix, quoting or compound). Anything else leaves it empty, and
+# push_target_re then holds (the rule asks). The shipped force-push rules use
+# push_target_re, so this runs whether or not any rule layer exists.
+resolve_push_target() {
+  local push_re=$'^[[:space:]]*git[[:space:]]+push([[:space:]]+[^;&|<>$`(){}"\'\\\\\n\r]*)?[[:space:]]*$'
+  [[ "$CMD" =~ $push_re ]] || return 0
+  local pt
+  # An explicit HEAD refspec always updates the ref named after the current branch.
+  PUSH_HEAD=$("${TO[@]}" git -C "$HOOK_CWD" symbolic-ref --short HEAD 2>/dev/null) || PUSH_HEAD=""
+  pt=$("${TO[@]}" git -C "$HOOK_CWD" rev-parse --abbrev-ref --symbolic-full-name '@{push}' 2>/dev/null) && pt="${pt#*/}" ||
+    pt=$("${TO[@]}" git -C "$HOOK_CWD" symbolic-ref --short HEAD 2>/dev/null) || pt=""
+  PUSH_TARGET="$pt"
 }
 
 if [[ -n "${PERMISSION_MANAGER_RULES_PATH:-}" ]]; then
@@ -361,6 +367,7 @@ if [[ "$HOST" == copilot ]]; then
   unset _top
 fi
 ((${#layer_files[@]} > 0)) && resolve_layers
+resolve_push_target
 
 # Literal variable resolution (lits.jq): on for Copilot and for the standard and
 # lenient tiers; off in the strict tier. PERMISSION_MANAGER_LITERALS=1 forces it
@@ -370,7 +377,7 @@ LITS=false
 [[ "${PERMISSION_MANAGER_LITERALS:-}" == 1 ]] && LITS=true
 [[ "${PERMISSION_MANAGER_LITERALS:-}" == 0 ]] && LITS=false
 BASE_ARGS=(-L "$HERE" --arg cmd "$CMD" --arg cwd "$HOOK_CWD" --arg home "${HOME:-/nonexistent}"
-  --argjson lits "$LITS" --arg push_target "$PUSH_TARGET" --arg proj "$PROJ"
+  --argjson lits "$LITS" --arg push_target "$PUSH_TARGET" --arg push_head "$PUSH_HEAD" --arg proj "$PROJ"
   --slurpfile paths "$RULES/paths.json" --slurpfile danger "$RULES/danger.json")
 JQ_ARGS=("${BASE_ARGS[@]}" --slurpfile tools "$RULES/tools.json"
   --slurpfile allow "$RULES/allow.json" --slurpfile regex "$RULES/regex.json")

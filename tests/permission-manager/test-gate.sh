@@ -306,7 +306,7 @@ tier_case "env strict pins standard in auto mode" ASK strict auto 'docker rm -f 
 tier_case "env standard pins standard in auto mode" ASK standard auto 'docker rm -f web'
 tier_case "invalid tier value is standard, not lenient" ASK bogus auto 'docker rm -f web'
 tier_case "lenient: zfs destroy still asks" ASK "" auto 'zfs destroy tank/data'
-tier_case "lenient: force push still asks" ASK "" auto 'git push -f origin feat'
+tier_case "lenient: force push still asks" ASK "" auto 'git push -f origin master'
 tier_case "lenient: reset --hard still asks" ASK "" auto 'git reset --hard'
 tier_case "lenient: persistence write still asks" ASK "" auto 'echo x >> ~/.bashrc'
 tier_case "lenient: nested persistence still asks" ASK "" auto "bash -c 'systemctl enable foo'"
@@ -386,6 +386,24 @@ for _c in 'git checkout master && git push --force-with-lease' 'cd /tmp && git p
   check "layers: unresolvable lease push target asks: $_c" "$([[ "$DECISION" == ASK ]] && echo 0 || echo 1)" "$DECISION"
 done
 git -C "$TMP/work" symbolic-ref HEAD refs/heads/master
+
+# Shipped rules alone (no layers): a bare force push resolves its target too.
+PM_SAVED_RP="${PERMISSION_MANAGER_RULES_PATH:-}"
+unset PERMISSION_MANAGER_RULES_PATH
+git -C "$TMP/work" symbolic-ref HEAD refs/heads/feature/x
+for _c in 'git push -f' 'git push --force-with-lease' 'git push -f origin HEAD'; do
+  run_gate "$(payload "$_c")"
+  check "shipped: bare force push on a feature branch passes: $_c" "$([[ "$DECISION" == PASS ]] && echo 0 || echo 1)" "$DECISION"
+done
+# A multi-line command must not borrow the first line's resolved branch.
+run_gate "$(payload $'git push -f\ngit checkout master\ngit push -f')"
+check "shipped: multi-line force push does not resolve the branch" "$([[ "$DECISION" == ASK ]] && echo 0 || echo 1)" "$DECISION"
+git -C "$TMP/work" symbolic-ref HEAD refs/heads/master
+for _c in 'git push -f' 'git push --force-with-lease' 'git push -f origin HEAD'; do
+  run_gate "$(payload "$_c")"
+  check "shipped: bare force push on master asks: $_c" "$([[ "$DECISION" == ASK ]] && echo 0 || echo 1)" "$DECISION"
+done
+[[ -n "$PM_SAVED_RP" ]] && export PERMISSION_MANAGER_RULES_PATH="$PM_SAVED_RP"
 
 # Precedence: later layers override earlier ones; disable removes shipped ids.
 rm -rf "$LP" && mkdir -p "$LP/a" "$LP/b"
