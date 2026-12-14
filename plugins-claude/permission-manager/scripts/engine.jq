@@ -645,12 +645,12 @@ include "lits";
         # An unresolvable target holds, so the rule asks.
         ($c.push_target_re | rx) as $r
         | def dest: sub("^\\+"; "") | (if contains(":") then split(":")[-1] else . end)
-                    | if . == "HEAD" or . == "" then $push_target else . end;
+                    | if . == "HEAD" or . == "" then (if . == "HEAD" then $push_head else $push_target end) else . end;
           def hit: if . == null or . == "" or test("[*?\\[]") then true else test($r) end;
         ([$pa.pos[1:][] | .s]) as $refs
         # Pushes that name no ref, or another repo, cannot be read from the
         # working directory's branch: the clause holds (the rule asks).
-        | if ($u.wd // $cwd) != $cwd or has_flag(["--all", "--mirror", "--tags", "--branches"]; false) then true
+        | if $u.xargs or ($u.wd // $cwd) != $cwd or has_flag(["--all", "--mirror", "--tags", "--branches", "--repo"]; false) then true
           elif ($refs | length) == 0 then ($push_target | hit)
           else any($refs[]; if . == null then true else (dest | hit) end) end
       elif $c | has("flag_with_pos") then

@@ -24,9 +24,12 @@
           "--force-with-lease",
           "--force-if-includes"
         ]
+      },
+      {
+        "push_target_re": "^((refs/)?heads/)?(main|master)$|^refs/tags/|^tag$|^v?[0-9]+\\.|^v[0-9]"
       }
     ],
-    "reason": "git push with a force flag rewrites remote history"
+    "reason": "git push with a force flag to a default branch or tag rewrites shared history"
   },
   {
     "id": "git-push-plus-refspec",
@@ -48,9 +51,12 @@
     "when": [
       {
         "any_pos_re": "^\\+"
+      },
+      {
+        "push_target_re": "^((refs/)?heads/)?(main|master)$|^refs/tags/|^tag$|^v?[0-9]+\\.|^v[0-9]"
       }
     ],
-    "reason": "git push with a +refspec is a force push"
+    "reason": "git push with a +refspec to a default branch or tag is a force push"
   },
   {
     "id": "git-push-delete-refspec",

@@ -145,7 +145,7 @@
         "name": "Logan Gagne"
       },
       "category": "development",
-      "description": "Deterministic PreToolUse gate for Bash: allows provably read-only commands, asks on danger rules (force push, history destruction, pipe-to-shell, secret upload, persistence writes, broad rm), and otherwise stays silent so the normal permission flow decides.",
+      "description": "Deterministic PreToolUse gate for Bash: allows provably read-only commands, asks on danger rules (force push to a default branch, history destruction, pipe-to-shell, secret upload, persistence writes, broad rm), and otherwise stays silent so the normal permission flow decides.",
       "name": "permission-manager",
       "source": "./plugins-copilot/permission-manager"
     }
