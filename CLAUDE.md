@@ -234,6 +234,17 @@ space in a code span passed locally on 0.2.69 and failed CI on 0.1.53.
 markdown check and again after the summary). Treat a markdown pass as
 provisional until the versions match; bump the pin in `ci.yml` deliberately.
 
+**The checks run in parallel.** `validate-all.sh` starts the checks together,
+`test.sh` (via `tests/test.sh`) runs the test suites together, and
+`tests/permission-manager/test-gate.sh` evaluates its table cases together. Each
+buffers its output and prints it in a fixed order, so the log reads like a serial
+run. Pools are sized from the effective CPU count (`default_jobs` in
+`tests/lib/jobs.sh`, which honours a cgroup CPU quota rather than `nproc`).
+Override with `VALIDATE_JOBS`, `TEST_JOBS` or `GATE_TEST_JOBS`; `1` runs serially,
+which is the way to debug a failure or get a clean baseline timing. A new test
+suite must not share fixed paths with another suite (use `mktemp -d`), since
+suites now overlap.
+
 The individual checks, if you need to run one in isolation:
 
 ```bash

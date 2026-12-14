@@ -21,7 +21,7 @@ fi
 TMP=$(mktemp -d)
 MOCK="$TMP/bin"
 mkdir -p "$MOCK"
-trap 'rm -rf "$TMP" /tmp/claude-notify-nos-test-*' EXIT
+trap 'rm -rf "$TMP" /tmp/claude-notify-nos-test-*-"$$"' EXIT
 export INBOX_STATE_DIR="$TMP/state"
 unset INBOX_SESSION
 
@@ -69,7 +69,9 @@ park() { bash "$Q" --session "$1" add question --new --title "$2" >/dev/null 2>&
 logged() { [[ -f "$NOTIFY_LOG" ]] && cat "$NOTIFY_LOG" || true; }
 
 echo "── input needed ──"
-sid="nos-test-1"
+# Unique per run: the hook keeps its state in /tmp/claude-notify-<sid>, and
+# suites (or whole validation runs) may overlap.
+sid="nos-test-1-$$"
 fresh "$sid"
 park "$sid" "Which db?"
 park "$sid" "Which port?"

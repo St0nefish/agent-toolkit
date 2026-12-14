@@ -14,6 +14,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/jobs.sh
+source "$SCRIPT_DIR/../lib/jobs.sh"
 PLUGIN="$SCRIPT_DIR/../../plugins-claude/permission-manager"
 GATE="$PLUGIN/scripts/gate.sh"
 FILTER=""
@@ -216,7 +218,7 @@ payload() { # payload COMMAND [MODE] [TOOL]
 # run_gate PAYLOAD — sets OUT, CODE, DECISION (stderr goes to $TMP/stderr).
 run_gate() {
   CODE=0
-  OUT=$(bash "$GATE" <<<"$1" 2>"$TMP/stderr") || CODE=$?
+  OUT=$(bash "$GATE" <<<"$1" 2>"${STDERR_FILE:-$TMP/stderr}") || CODE=$?
   if [[ -z "$OUT" ]]; then
     DECISION=PASS
   else
@@ -225,8 +227,13 @@ run_gate() {
 }
 
 # --- table cases ---
+# The gate only reads state, so cases are independent: collect them all, then
+# evaluate them with a pool of worker subshells (GATE_TEST_JOBS, default the
+# effective CPU count from tests/lib/jobs.sh; 1 runs them serially). Results are merged in table order, so
+# the output matches a serial run.
 run_cases() { # run_cases DIR — every *.tsv in DIR
-  local file suite_name line expected cmd label
+  local file suite_name line expected cmd i w n jobs
+  local -a case_exp=() case_cmd=() case_label=()
   for file in "$1"/*.tsv; do
     [[ -f "$file" ]] || continue
     suite_name=$(basename "$file" .tsv)
@@ -242,17 +249,46 @@ run_cases() { # run_cases DIR — every *.tsv in DIR
       cmd="${cmd//@CANARY@/$CANARY}"
       cmd="${cmd//@TMP@/$TMP}"
       [[ -n "$FILTER" && "$cmd" != *"$FILTER"* ]] && continue
-      run_gate "$(payload "$cmd")"
-      label="$suite_name: $expected  ${cmd//$'\n'/\\n}"
-      if [[ $CODE -ne 0 ]]; then
-        fail "$label" "exit $CODE"
-      elif [[ "$DECISION" != "$expected" ]]; then
-        fail "$label" "got $DECISION"
-      else
-        pass
-      fi
+      case_exp+=("$expected")
+      case_cmd+=("$cmd")
+      case_label+=("$suite_name: $expected  ${cmd//$'\n'/\\n}")
     done <"$file"
   done
+  n=${#case_cmd[@]}
+  ((n > 0)) || return 0
+  jobs=${GATE_TEST_JOBS:-$(default_jobs)}
+  ((jobs >= 1)) || jobs=1
+  ((jobs <= n)) || jobs=$n
+  local resdir="$TMP/cases-res"
+  rm -rf "$resdir" && mkdir -p "$resdir"
+  for ((w = 0; w < jobs; w++)); do
+    (
+      STDERR_FILE="$resdir/stderr.$w"
+      for ((i = w; i < n; i += jobs)); do
+        run_gate "$(payload "${case_cmd[i]}")"
+        if [[ $CODE -ne 0 ]]; then
+          printf '%s\tF\texit %s\n' "$i" "$CODE"
+        elif [[ "$DECISION" != "${case_exp[i]}" ]]; then
+          printf '%s\tF\tgot %s\n' "$i" "$DECISION"
+        else
+          printf '%s\tP\t\n' "$i"
+        fi
+      done >"$resdir/res.$w"
+    ) &
+  done
+  wait
+  local idx status detail
+  local -a seen=()
+  while IFS=$'\t' read -r idx status detail; do
+    seen[idx]=1
+    if [[ "$status" == P ]]; then pass; else fail "${case_label[idx]}" "$detail"; fi
+  done < <(cat "$resdir"/res.* | sort -n -k1,1)
+  # A worker that died early leaves its remaining cases without a result; those
+  # must count as failures, never as silently skipped.
+  for ((i = 0; i < n; i++)); do
+    [[ -n "${seen[i]:-}" ]] || fail "${case_label[i]}" "no result (worker died)"
+  done
+  rm -rf "$resdir"
 }
 echo "permission-manager gate: table cases"
 run_cases "$SCRIPT_DIR/cases"
