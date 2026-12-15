@@ -138,7 +138,10 @@ fi
 
 label="help documents the 900s --branch no-run default"
 if ! skip_filter "$label"; then
-  if bash "$GIT_WAIT" --help 2>&1 | grep -q -- "--no-run-timeout 600|900"; then
+  # Capture first: `--help | grep -q` under pipefail fails when grep exits early
+  # and the writer takes SIGPIPE, even though the text matched.
+  help_text=$(bash "$GIT_WAIT" --help 2>&1)
+  if grep -q -- "--no-run-timeout 600|900" <<<"$help_text"; then
     pass "$label"
   else
     fail "$label" "help text missing 600|900"
