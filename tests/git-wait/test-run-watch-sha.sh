@@ -493,9 +493,12 @@ if ! skip_filter "$label"; then
   write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
+  # Capture the help first: `--help | grep -q` under pipefail fails when grep
+  # exits early and the writer takes SIGPIPE, even though the text matched.
+  help_text=$(bash "$GIT_WAIT" --help 2>&1)
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output" &&
     ! grep -q "settling" "$MOCK_DIR/stderr" &&
-    bash "$GIT_WAIT" --help 2>&1 | grep -q -- "--settle 30"; then
+    grep -q -- "--settle 30" <<<"$help_text"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
