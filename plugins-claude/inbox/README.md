@@ -51,6 +51,7 @@ session: `/clear` starts fresh. Open items of all three kinds survive `/compact`
 | `/inbox:decisions` | user-only | Interactive pass over recorded decisions only: approve or change each (batched, up to 4 per prompt) |
 | `/inbox:followups` | user-only | Live sweep of loose ends (uncommitted or unpushed work, open PR or worktree), then an interactive pass over logged followups: do now, mark done, keep open |
 | `/inbox:reconsider` | user-only | Non-interactive sweep: settle items the conversation or the work already resolved (answered in chat, done in a commit), update stale ones, report each with its evidence. Runs automatically at the start of the four passes above and in `session-end` |
+| `/inbox:stfu` | user-only | Tell the agent to stop asking: pick defaults, record decisions, park only unsafe blockers, finish the job |
 | `park-question` | model-only | When and how to park a blocking question |
 | `record-decision` | model-only | When and how to record a decision made on a default |
 | `record-followup` | model-only | When and how to log work to consider before wrapping up |
