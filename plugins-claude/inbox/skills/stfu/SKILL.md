@@ -23,6 +23,14 @@ this session:
   outward-facing, spends money or credentials, or the information exists nowhere
   you can reach (`park-question` skill). Hold only the affected work and finish
   everything else first. Everything else is a decision, not a question.
+- **If you can proceed, proceed.** Parking is for being unequivocally blocked:
+  you have no safe default and no way to get the information. Not for
+  uncertainty, preference, or a guess you merely dislike. Never spin on
+  something you cannot complete: if the same attempt fails twice with no new
+  approach left, or the only way forward is unsafe or needs information you
+  cannot reach, park it, hold that work, move to what remains, and end with a
+  report that names the blocker. Do not retry in a loop or work around a
+  denied action by other means.
 - **No narration for its own sake.** No apologies, no restating this
   instruction, no INPUT NEEDED banner (the hooks show the flag).
 - **Finish the job.** Carry the task through build, test and verification, then
