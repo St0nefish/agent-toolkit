@@ -36,5 +36,9 @@ this session:
 - **Finish the job.** Carry the task through build, test and verification, then
   end with a plain report: what was done, what was assumed, what is left.
 
-Do not run any tracker command now. Reply with one short line acknowledging, then
-carry on with the task in progress. If there is none, wait for the next request.
+Make it stick: run `<prefix> stfu on` (the prefix is in the SessionStart context,
+"Inbox tracker is active for this session"). The hook then re-injects a short
+reminder at session start and on every prompt, so it survives `/compact`. The
+user turns it off with `<prefix> stfu off`. Then reply with one short line
+acknowledging and carry on with the task in progress. If there is none, wait for
+the next request.

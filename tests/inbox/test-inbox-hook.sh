@@ -124,6 +124,26 @@ ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
 check "session-start (compact): followups alone trigger re-injection" "$([[ "$ctx" == *"F1 Only a followup"* ]] && echo 0 || echo 1)" "$ctx"
 check "hooks.json registers SessionStart without a matcher" "$(jq -e '.hooks.SessionStart | all(.[]; has("matcher") | not)' "$SCRIPT_DIR/../../plugins-claude/inbox/hooks/hooks.json" >/dev/null && echo 0 || echo 1)"
 
+# --- stfu marker ---
+hook UserPromptSubmit s-off
+check "stfu: off -> prompt hook silent" "$([[ -z "$OUT" ]] && echo 0 || echo 1)" "$OUT"
+q s-on stfu on
+hook UserPromptSubmit s-on
+ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+check "stfu: on -> prompt reminder" "$([[ "$ctx" == *"/inbox:stfu: do not ask"* ]] && echo 0 || echo 1)" "$ctx"
+hook SessionStart s-on '{"source":"compact"}'
+ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+check "stfu: on -> session-start (compact) reminder" "$([[ "$ctx" == *"/inbox:stfu: do not ask"* ]] && echo 0 || echo 1)" "${ctx: -200}"
+q s-on add question --title "Delete prod table?"
+hook UserPromptSubmit s-on
+ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+check "stfu: on + open question -> both messages" "$([[ "$ctx" == *"Open parked questions: Q1"* && "$ctx" == *"do not ask"* ]] && echo 0 || echo 1)" "$ctx"
+q s-on stfu off
+hook UserPromptSubmit s-on
+ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+check "stfu: off again -> no reminder" "$([[ "$ctx" != *"do not ask"* ]] && echo 0 || echo 1)" "$ctx"
+check "stfu: status prints off/on" "$([[ "$(bash "$Q" --session s-on stfu status)" == off ]] && echo 0 || echo 1)"
+
 # --- Robustness ---
 CODE=0
 OUT=$(echo '{"hook_event_name":"Stop"}' | bash "$HOOK" 2>/dev/null) || CODE=$?
