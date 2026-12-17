@@ -18,6 +18,11 @@ nq=$(num "$(q count --kind question 2>/dev/null || echo 0)")
 nd=$(num "$(q count --kind decision 2>/dev/null || echo 0)")
 nf=$(num "$(q count --kind followup 2>/dev/null || echo 0)")
 
+# Set by /inbox:stfu; re-injected so the instruction survives /compact.
+stfu_note="The user ran /inbox:stfu: do not ask questions. Proceed on defaults and record decisions. Park a question only when unequivocally blocked (unsafe to guess, or information unreachable); never loop on work you cannot complete."
+stfu_on=0
+[[ "$("$Q" --session "$sid" stfu status 2>/dev/null)" == on ]] && stfu_on=1
+
 emit_context() { # $1 = hook event name, $2 = context text
   jq -nc --arg e "$1" --arg c "$2" \
     '{hookSpecificOutput: {hookEventName: $e, additionalContext: $c}}'
@@ -46,12 +51,21 @@ Writing rule for questions and decisions: --title is the question itself, ending
     if ((nq + nd + nf > 0)); then
       ctx+=$'\n\nOpen items:\n'"$(q list)"
     fi
+    ((stfu_on)) && ctx+=$'\n\n'"$stfu_note"
     emit_context SessionStart "$ctx"
     ;;
   UserPromptSubmit)
-    ((nq > 0)) || exit 0
-    ids=$(q list --kind question --json | jq -r 'map("Q\(.id)") | join(", ")')
-    emit_context UserPromptSubmit "Open parked questions: ${ids}. If this prompt answers any of them, record it: \`$(printf '%q' "$Q") --session $sid answer Q<n>\`."
+    ((nq > 0 || stfu_on)) || exit 0
+    msg=""
+    if ((nq > 0)); then
+      ids=$(q list --kind question --json | jq -r 'map("Q\(.id)") | join(", ")')
+      msg="Open parked questions: ${ids}. If this prompt answers any of them, record it: \`$(printf '%q' "$Q") --session $sid answer Q<n>\`."
+    fi
+    if ((stfu_on)); then
+      [[ -n "$msg" ]] && msg+=$'\n\n'
+      msg+="$stfu_note"
+    fi
+    emit_context UserPromptSubmit "$msg"
     ;;
   Stop)
     ((nq > 0)) || exit 0

@@ -58,8 +58,12 @@ Commands:
         {"questions":[...],"decisions":[...],"followups":[...]} without it.
   count [--kind question|decision|followup]
         Print the number of open items (total of all kinds without --kind).
+  stfu [on|off|status]
+        Mark this session "do not ask": the hook re-injects a short reminder at
+        session start and on every prompt, so it survives /compact. Default 'on'.
+        'status' prints on or off.
   prune [--days N]
-        Delete state/lock files older than N days (default 7).
+        Delete state/lock/stfu files older than N days (default 7).
   help  Show this text.
 
 Writing convention (a hint is printed to stderr when it is broken):
@@ -97,7 +101,7 @@ case "$cmd" in
     usage >&2
     exit 2
     ;;
-  add | update | answer | resolve | done | list | count | prune) ;;
+  add | update | answer | resolve | done | list | count | stfu | prune) ;;
   *)
     usage >&2
     exit 2
@@ -469,6 +473,16 @@ cmd_count() {
     else ((.questions | length) + (.decisions | length) + (.followups | length)) end'
 }
 
+cmd_stfu() {
+  local mode="${1:-on}" marker="$STATE_DIR/$SESSION.stfu"
+  case "$mode" in
+    on) mkdir -p "$STATE_DIR" && touch "$marker" ;;
+    off) rm -f "$marker" ;;
+    status) if [[ -f "$marker" ]]; then echo on; else echo off; fi ;;
+    *) die "stfu: expected on, off or status" 2 ;;
+  esac
+}
+
 cmd_prune() {
   local days=7
   while [[ $# -gt 0 ]]; do
@@ -479,7 +493,7 @@ cmd_prune() {
   done
   [[ "$days" =~ ^[0-9]+$ ]] || die "prune: --days must be a non-negative integer" 2
   [[ -d "$STATE_DIR" ]] || exit 0
-  find "$STATE_DIR" -maxdepth 1 -type f \( -name '*.json' -o -name '*.lock' \) -mtime "+$days" -delete
+  find "$STATE_DIR" -maxdepth 1 -type f \( -name '*.json' -o -name '*.lock' -o -name '*.stfu' \) -mtime "+$days" -delete
 }
 
 "cmd_$cmd" "$@"
