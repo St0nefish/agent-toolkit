@@ -12,6 +12,7 @@ A collection of Claude Code plugins and GitHub Copilot CLI plugins/extensions fo
 | [`notify-on-stop`](plugins-claude/notify-on-stop/) | Hook | Desktop notification when Claude finishes a long-running task (configurable threshold) |
 | [`permission-manager`](plugins-claude/permission-manager/) | Hook | Deterministic Bash gate: allows provably read-only commands, asks on danger rules (force push to a default branch, history destruction, pipe-to-shell, secret upload, persistence writes, broad `rm`), silent otherwise (Claude and Copilot) |
 | [`inbox`](plugins-claude/inbox/) | Hooks + Skills | Per-session inbox of questions (block on you, drive a deterministic "input needed" flag) and decisions (defaults the agent took, reviewed later), with `/inbox:triage` (or `questions`, `decisions`, `followups` for one kind), each preceded by `/inbox:reconsider`, which settles items already resolved before you are asked |
+| [`herdr`](plugins-claude/herdr/) | Hook | Mirrors background work (shells, subagents, monitors, crons) into an hc terminal label so a sidebar can show "idle but waiting" |
 | [`session`](plugins-claude/session/) | Skills | Work session management — start, end, checkpoint, handoff, resume, issue, reset, orchestrate, plus a model-triggered summarize skill |
 | [`image`](plugins-claude/image/) | Skills | Clipboard paste and screenshot capture for macOS, WSL, and Linux |
 | [`markdown`](plugins-claude/markdown/) | Skills | Markdown linting and formatting — check, format, setup |
@@ -102,6 +103,7 @@ agent-toolkit/
 │   ├── elevated-edit/
 │   ├── format-on-save/
 │   ├── git-tools/
+│   ├── herdr/
 │   ├── image/
 │   ├── inbox/
 │   ├── java-toolkit/

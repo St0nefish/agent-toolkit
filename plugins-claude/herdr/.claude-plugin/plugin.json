@@ -1,0 +1,8 @@
+{
+  "name": "herdr",
+  "version": "0.1.0",
+  "description": "Mirrors a Claude Code session's background work (shells, subagents, monitors, crons) into an hc (herdr-core) terminal label so a sidebar can show 'idle but waiting on background work'.",
+  "author": {
+    "name": "Logan Gagne"
+  }
+}
