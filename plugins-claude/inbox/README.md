@@ -18,6 +18,8 @@ pick the most likely answer, state the assumption, keep going, and record a
 decision. Park a question only when a guess would be unsafe (destructive, hard to
 reverse, outward-facing, spends money or credentials) or information is
 genuinely missing, and hold only the affected work.
+It is also told to record your answers at once and never to use `AskUserQuestion`
+mid-work (the `/inbox:*` review commands excepted).
 
 ## How it works
 

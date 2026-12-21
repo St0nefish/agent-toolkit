@@ -82,6 +82,7 @@ ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
 check "session-start: begins with phrase" "$([[ "$ctx" == "Inbox tracker is active for this session."* ]] && echo 0 || echo 1)" "${ctx:0:60}"
 check "session-start: command prefix with session id" "$([[ "$ctx" == *"inbox --session s-mix add question"* && "$ctx" == *"--session s-mix add decision"* && "$ctx" == *"--session s-mix answer Q<n>"* && "$ctx" == *"--session s-mix resolve D<n>"* ]] && echo 0 || echo 1)"
 check "session-start: lists both kinds" "$([[ "$ctx" == *"First question"* && "$ctx" == *"Decision one"* ]] && echo 0 || echo 1)" "$ctx"
+check "session-start: injects response-recording policy" "$([[ "$ctx" == *"never use AskUserQuestion outside the /inbox:* review commands"* && "$ctx" == *"resolve D<n>"* ]] && echo 0 || echo 1)"
 
 hook SessionStart s-empty
 ctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
