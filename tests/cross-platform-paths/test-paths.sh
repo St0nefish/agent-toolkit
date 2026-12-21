@@ -20,7 +20,7 @@ source "$UTIL_SCRIPT"
 assert_eq() {
   local label="$1" expected="$2" actual="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -37,7 +37,7 @@ assert_eq() {
 assert_match() {
   local label="$1" pattern="$2" actual="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi

@@ -247,7 +247,7 @@ backend_action() {
 unit_is_loaded() {
   local unit="$1"
 
-  systemctl --user show --property=LoadState --value "$unit" 2>/dev/null | grep -qx 'loaded'
+  grep -qx 'loaded' < <(systemctl --user show --property=LoadState --value "$unit" 2>/dev/null)
 }
 
 backend_ready() {

@@ -37,7 +37,7 @@ q() {
 }
 t() { # <label> <expect: 0|nonzero> — check $RC from last q
 	local label="$1" expect="$2"
-	if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then return; fi
+	if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then return; fi
 	if [[ "$expect" == "0" && $RC -eq 0 ]] || [[ "$expect" == "nonzero" && $RC -ne 0 ]]; then
 		pass "$label"
 	else

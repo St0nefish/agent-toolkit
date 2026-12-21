@@ -51,7 +51,7 @@ echo "── agent frontmatter: required fields ──"
 for agent_file in "$AGENTS_DIR"/*.md; do
   basename="$(basename "$agent_file")"
 
-  if [[ -n "$FILTER" ]] && ! echo "$basename" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$basename"; then
     ((SKIP++)) || true
     continue
   fi
@@ -97,11 +97,11 @@ else
   # Mutation tools must NOT be present
   for banned in Edit Write; do
     label="$banned not in tools list"
-    if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+    if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
       ((SKIP++)) || true
       continue
     fi
-    if echo "$tools" | grep -qx "$banned"; then
+    if grep -qx "$banned" <<<"$tools"; then
       fail "$label" "found $banned"
     else
       pass "$label"
@@ -111,11 +111,11 @@ else
   # Required tools must be present
   for required in Read Glob Grep Bash WebFetch WebSearch; do
     label="$required in tools list"
-    if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+    if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
       ((SKIP++)) || true
       continue
     fi
-    if echo "$tools" | grep -qx "$required"; then
+    if grep -qx "$required" <<<"$tools"; then
       pass "$label"
     else
       fail "$label" "not found"
@@ -134,7 +134,7 @@ for agent_file in "$AGENTS_DIR"/*.md; do
   expected_name="${basename%.md}"
   label="$basename — name matches filename"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     continue
   fi

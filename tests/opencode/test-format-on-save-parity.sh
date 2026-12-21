@@ -99,7 +99,7 @@ node -e '
 # --- compare -----------------------------------------------------------------
 # Every extension the hook formats must be formatted identically by the snippet.
 while IFS=$'\t' read -r ext argv; do
-	if [[ -n "$FILTER" ]] && ! echo "$ext" | grep -qi "$FILTER"; then continue; fi
+	if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$ext"; then continue; fi
 	actual=$(awk -F'\t' -v e="$ext" '$1 == e {print $2}' "$TMP/snippet_table")
 	if [[ -z "$actual" ]]; then
 		fail "$ext covered by snippet" "missing from formatter config"

@@ -76,7 +76,7 @@ for field in type domain status; do
     continue
   fi
 
-  if ! echo "$valid_values" | grep -qxF "$file_value"; then
+  if ! grep -qxF "$file_value" <<<"$valid_values"; then
     allowed=$(echo "$valid_values" | paste -sd', ' -)
     violations+=("invalid $field: '$file_value' (allowed: $allowed)")
   fi

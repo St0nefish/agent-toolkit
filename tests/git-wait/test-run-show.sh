@@ -51,7 +51,7 @@ fail() {
 }
 
 skip_filter() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
@@ -126,9 +126,9 @@ if ! skip_filter "$label"; then
 
   errs=()
   [[ "$exit_code" == "0" ]] || errs+=("exit=$exit_code")
-  echo "$output" | grep -q "^status: fail" || errs+=("no 'status: fail'")
-  echo "$output" | grep -q "^failed_jobs: test" || errs+=("failed_jobs missing 'test'")
-  echo "$output" | grep -q "^url: https://git.stonefish.tech/owner/repo/actions/runs/1075" || errs+=("wrong url")
+  grep -q "^status: fail" <<<"$output" || errs+=("no 'status: fail'")
+  grep -q "^failed_jobs: test" <<<"$output" || errs+=("failed_jobs missing 'test'")
+  grep -q "^url: https://git.stonefish.tech/owner/repo/actions/runs/1075" <<<"$output" || errs+=("wrong url")
 
   if [[ ${#errs[@]} -eq 0 ]]; then
     pass "$label"
@@ -183,7 +183,7 @@ EOF2
     --initial-delay 0 --timeout 5 --interval 1 2>"$MOCK_DIR/stderr") || exit_code=$?
   stderr=$(cat "$MOCK_DIR/stderr")
 
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$stderr"

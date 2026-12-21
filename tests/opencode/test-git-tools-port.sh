@@ -30,7 +30,7 @@ fail() {
 t2() {
 	local label="$1"
 	shift
-	if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then return; fi
+	if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then return; fi
 	if "$@" >/dev/null 2>&1; then pass "$label"; else fail "$label" "assertion failed"; fi
 }
 

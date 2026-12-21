@@ -30,7 +30,7 @@ SKIP=0
 FILTER="${1:-}"
 
 filtered() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 check() {

@@ -27,7 +27,7 @@ MOCK_DIR=$(mktemp -d)
 run_test() {
   local expected_status="$1" expected_exit="$2" label="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -290,7 +290,7 @@ echo "── run watch: PR-based CI status ──"
 run_pr_test() {
   local expected_status="$1" expected_exit="$2" label="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -414,7 +414,7 @@ echo "── run watch: pre-check (skips initial delay) ──"
 run_precheck_test() {
   local expected_status="$1" expected_exit="$2" label="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -686,7 +686,7 @@ job_json() {
 gitea_run_test() {
   local expected_status="$1" expected_exit="$2" label="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -828,7 +828,7 @@ gitea_reset_runs
 exit_code=0
 stderr_out=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch \
   --branch test-branch --initial-delay 0 --timeout 10 --interval 1 --no-run-timeout 2 2>&1 >/dev/null) || exit_code=$?
-if [[ "$exit_code" == "3" ]] && echo "$stderr_out" | grep -q "No CI workflow found"; then
+if [[ "$exit_code" == "3" ]] && grep -q "No CI workflow found" <<<"$stderr_out"; then
   printf "  \033[32m✓\033[0m %s\n" "[gitea] #103 — no runs → stderr says 'No CI workflow found'"
   ((PASS++)) || true
 else
@@ -845,7 +845,7 @@ gitea_add_run 2001 completed success "" "$OTHER_SHA" pull_request \
 exit_code=0
 stderr_out=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch \
   --branch test-branch --initial-delay 0 --timeout 10 --interval 1 --no-run-timeout 2 2>&1 >/dev/null) || exit_code=$?
-if [[ "$exit_code" == "3" ]] && echo "$stderr_out" | grep -q "none correlate to branch"; then
+if [[ "$exit_code" == "3" ]] && grep -q "none correlate to branch" <<<"$stderr_out"; then
   printf "  \033[32m✓\033[0m %s\n" "[gitea] #103 — runs exist but none match → stderr says 'none correlate'"
   ((PASS++)) || true
 else
@@ -903,7 +903,7 @@ hb_err="$MOCK_DIR/hb-err"
 output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch \
   --branch "test-branch" --initial-delay 0 --timeout 3 --interval 1 --alert-interval 1 2>"$hb_err") || exit_code=$?
 if [[ "$exit_code" == "2" ]] && grep -q "still running after .*checks pending: integration-vm" "$hb_err" &&
-  ! echo "$output" | grep -q "still running"; then
+  ! grep -q "still running" <<<"$output"; then
   printf "  \033[32m✓\033[0m %s\n" "pending PR checks → stderr heartbeat names the job, stdout clean"
   ((PASS++)) || true
 else
@@ -923,7 +923,7 @@ exit_code=0
 output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" run watch \
   --branch "test-branch" --initial-delay 0 --interval 1 --no-run-timeout 4 2>"$hb_err") || exit_code=$?
 waits=$(grep -c "no runs yet for 'test-branch', still waiting" "$hb_err" || true)
-if [[ "$exit_code" == "3" && "$waits" -ge 3 ]] && echo "$output" | grep -q "^status: no-workflow"; then
+if [[ "$exit_code" == "3" && "$waits" -ge 3 ]] && grep -q "^status: no-workflow" <<<"$output"; then
   printf "  \033[32m✓\033[0m %s\n" "--no-run-timeout 4 → waits ${waits} polls with stderr alerts before no-workflow"
   ((PASS++)) || true
 else

@@ -48,7 +48,7 @@ MOCK_HEADER
 write_mock_git "$MOCK_DIR" "https://github.com/test/repo.git"
 
 skip_filter() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ EOF
   [[ "$exit_code" == "2" ]] || errs+=("exit=$exit_code (expected 2)")
   [[ "$got_reason" == *"max wait"* ]] || errs+=("reason='$got_reason' (expected 'max wait', not an idle timeout)")
   [[ "$duration" -ge 3 ]] || errs+=("duration=${duration}s (expected to run to the ~4s ceiling, not the 1s idle window)")
-  echo "$stderr" | grep -q "auto_merge=true" || errs+=("stderr never showed auto_merge=true — signal not observed")
+  grep -q "auto_merge=true" <<<"$stderr" || errs+=("stderr never showed auto_merge=true — signal not observed")
 
   if [[ ${#errs[@]} -eq 0 ]]; then
     printf "  \033[32m✓\033[0m %s (reason='%s', %ss)\n" "$label" "$got_reason" "$duration"

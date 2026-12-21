@@ -113,7 +113,7 @@ while IFS= read -r f; do
   fi
   ok=1
   for field in name description; do
-    if ! echo "$fm" | grep -q "^${field}:"; then
+    if ! grep -q "^${field}:" <<<"$fm"; then
       fail "$f — missing required field: $field"
       ok=0
     fi

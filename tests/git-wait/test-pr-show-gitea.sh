@@ -47,7 +47,7 @@ fail() {
 }
 
 skip_filter() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
@@ -127,9 +127,9 @@ if ! skip_filter "$label"; then
 
   errs=()
   [[ "$exit_code" == "0" ]] || errs+=("exit=$exit_code")
-  echo "$output" | grep -q "^status: merged" || errs+=("no 'status: merged'")
-  echo "$output" | grep -q "^pr_number: 7" || errs+=("no 'pr_number: 7'")
-  echo "$output" | grep -q "^url: https://git.stonefish.tech/owner/repo/pulls/7" || errs+=("wrong url")
+  grep -q "^status: merged" <<<"$output" || errs+=("no 'status: merged'")
+  grep -q "^pr_number: 7" <<<"$output" || errs+=("no 'pr_number: 7'")
+  grep -q "^url: https://git.stonefish.tech/owner/repo/pulls/7" <<<"$output" || errs+=("wrong url")
 
   if [[ ${#errs[@]} -eq 0 ]]; then
     pass "$label"
@@ -162,7 +162,7 @@ if ! skip_filter "$label"; then
     --timeout 1 --idle-timeout 1 --interval 1 >/dev/null 2>"$MOCK_DIR/stderr" || exit_code=$?
   stderr=$(cat "$MOCK_DIR/stderr")
 
-  if [[ "$exit_code" == "2" ]] && echo "$stderr" | grep -q "state=open merged=false"; then
+  if [[ "$exit_code" == "2" ]] && grep -q "state=open merged=false" <<<"$stderr"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code stderr=$stderr"
@@ -185,7 +185,7 @@ if ! skip_filter "$label"; then
     --timeout 5 --idle-timeout 5 --interval 1 2>"$MOCK_DIR/stderr") || exit_code=$?
   stderr=$(cat "$MOCK_DIR/stderr")
 
-  if [[ "$exit_code" == "4" ]] && echo "$output" | grep -q "^status: error"; then
+  if [[ "$exit_code" == "4" ]] && grep -q "^status: error" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$stderr"

@@ -61,7 +61,7 @@ make_path() {
 
 assert_called() {
   local label="$1" log_file="$2" expected="$3"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -76,7 +76,7 @@ assert_called() {
 
 assert_not_called() {
   local label="$1" log_file="$2" unexpected="$3"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -91,7 +91,7 @@ assert_not_called() {
 
 assert_warns() {
   local label="$1" stderr_file="$2" expected="$3"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -106,7 +106,7 @@ assert_warns() {
 
 assert_exit_zero() {
   local label="$1" exit_code="$2"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi

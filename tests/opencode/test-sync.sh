@@ -29,7 +29,7 @@ fail() {
 }
 # check <label> <expected: "0" or "nonzero"> <actual-exit-code> [detail]
 check() {
-	if [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"; then return; fi
+	if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"; then return; fi
 	local ok
 	if [[ "$2" == "0" ]]; then
 		[[ "$3" -eq 0 ]] && ok=1 || ok=0
@@ -122,8 +122,8 @@ run sync # resync first
 echo "# tampered" >>"$S/plugins-opencode/inbox/scripts/inbox"
 run sync --check
 check "--check fails on opencode-target drift" nonzero "$RC"
-if [[ -z "$FILTER" ]] || echo "opencode drift names path" | grep -qi "$FILTER"; then
-	if echo "$ERR" | grep -q "plugins-opencode/inbox/scripts/inbox"; then
+if [[ -z "$FILTER" ]] || grep -qi "$FILTER" <<<"opencode drift names path"; then
+	if grep -q "plugins-opencode/inbox/scripts/inbox" <<<"$ERR"; then
 		pass "--check names the drifted opencode path"
 	else
 		fail "--check names the drifted opencode path" "stderr: $ERR"
@@ -147,8 +147,8 @@ run sync
 chmod -x "$S/plugins-opencode/inbox/scripts/inbox"
 run sync --check
 check "--check fails on dropped exec bit" nonzero "$RC"
-if [[ -z "$FILTER" ]] || echo "exec drift names path" | grep -qi "$FILTER"; then
-	if echo "$ERR" | grep -q "exec bit"; then
+if [[ -z "$FILTER" ]] || grep -qi "$FILTER" <<<"exec drift names path"; then
+	if grep -q "exec bit" <<<"$ERR"; then
 		pass "--check names the exec-bit drift"
 	else
 		fail "--check names the exec-bit drift" "stderr: $ERR"
