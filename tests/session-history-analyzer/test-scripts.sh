@@ -22,7 +22,7 @@ trap 'rm -rf "$TMPDIR_BASE"' EXIT
 
 assert_eq() {
   local label="$1" expected="$2" actual="$3"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -38,7 +38,7 @@ assert_eq() {
 assert_exit() {
   local label="$1" expected_code="$2"
   shift 2
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -55,7 +55,7 @@ assert_exit() {
 
 assert_json_field() {
   local label="$1" json="$2" field="$3" expected="$4"
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -90,7 +90,7 @@ test_dir="$TMPDIR_BASE/discover-one"
 mkdir -p "$test_dir/projects/-test-project"
 echo '{"type":"user"}' >"$test_dir/projects/-test-project/abc-123.jsonl"
 output=$(CLAUDE_PROJECTS_DIR="$test_dir/projects" bash "$DISCOVER" 2>/dev/null)
-count=$(echo "$output" | grep -c 'session_id' || true)
+count=$(grep -c 'session_id' <<<"$output" || true)
 assert_eq "one session -> 1 JSON record" "1" "$count"
 assert_json_field "session_id field" "$output" '.session_id' "abc-123"
 assert_json_field "project_slug field" "$output" '.project_slug' "-test-project"
@@ -104,7 +104,7 @@ mkdir -p "$test_dir/projects/-proj-alpha" "$test_dir/projects/-proj-beta"
 echo '{"type":"user"}' >"$test_dir/projects/-proj-alpha/s1.jsonl"
 echo '{"type":"user"}' >"$test_dir/projects/-proj-beta/s2.jsonl"
 output=$(CLAUDE_PROJECTS_DIR="$test_dir/projects" bash "$DISCOVER" --project "alpha" 2>/dev/null)
-count=$(echo "$output" | grep -c 'session_id' || true)
+count=$(grep -c 'session_id' <<<"$output" || true)
 assert_eq "--project filter returns only matching" "1" "$count"
 assert_json_field "--project filter correct slug" "$output" '.project_slug' "-proj-alpha"
 
@@ -114,7 +114,7 @@ mkdir -p "$test_dir/projects/-proj-sub/subagents"
 echo '{"type":"user"}' >"$test_dir/projects/-proj-sub/main.jsonl"
 echo '{"type":"user"}' >"$test_dir/projects/-proj-sub/subagents/sub.jsonl"
 output=$(CLAUDE_PROJECTS_DIR="$test_dir/projects" bash "$DISCOVER" 2>/dev/null)
-count=$(echo "$output" | grep -c 'session_id' || true)
+count=$(grep -c 'session_id' <<<"$output" || true)
 assert_eq "subagent files excluded" "1" "$count"
 assert_json_field "only main session returned" "$output" '.session_id' "main"
 

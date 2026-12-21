@@ -72,7 +72,7 @@ B=$("$TOOL" create)
 check "create makes a git repo with a marker" $?
 [[ "$A" != "$B" && "$(basename "$A")" == approver-sandbox.* ]]
 check "sandbox paths are randomized per create" $?
-git -C "$A/repo" log --oneline | grep -q init
+grep -q init < <(git -C "$A/repo" log --oneline)
 check "sandbox repo has an initial commit" $?
 
 # --- run ------------------------------------------------------------------------------
@@ -95,11 +95,11 @@ check "log --json emits the raw lines" $?
 OUTPUT=$("$TOOL" output "$A")
 [[ "$OUTPUT" == *"tool  shell [completed]"* && "$OUTPUT" == *"text  all done"* ]]
 check "output shows tool calls and the final text" $? "$OUTPUT"
-"$TOOL" status "$A" | grep -q "run 001"
+grep -q "run 001" < <("$TOOL" status "$A")
 check "status lists the run" $?
 [[ "$("$TOOL" sessions "$A")" == ses_stub1 ]]
 check "sessions lists recorded session ids" $?
-"$TOOL" export "$A" | grep -q "ses_stub1"
+grep -q "ses_stub1" < <("$TOOL" export "$A")
 check "export resolves 'last' to the recorded session" $?
 
 # --- second run, session targeting, timeout exit ------------------------------------------
@@ -108,7 +108,7 @@ grep -q -- "--session ses_stub1" "$STUB_RECORD"
 check "run --session targets an existing session" $?
 [[ "$(find "$A/state/runs" -name 'run-*.meta.json' | wc -l | tr -d ' ')" == 2 ]]
 check "second run gets its own record" $?
-STUB_EXIT=7 "$TOOL" run "$A" --prompt x 2>/dev/null | grep -q "exit 7"
+grep -q "exit 7" < <(STUB_EXIT=7 "$TOOL" run "$A" --prompt x 2>/dev/null)
 check "non-zero agent exit is reported" $?
 "$TOOL" run "$A" 2>/dev/null
 check_rc=$?

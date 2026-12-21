@@ -117,8 +117,7 @@ flatpak_tmp_guard() {
   local what="$1" path="$2"
   case "$path" in
   /tmp/* | /var/tmp/*)
-    if flatpak info --show-permissions org.freecad.FreeCAD 2>/dev/null |
-      grep -qE '(^|[;=])/tmp([;:]|$)'; then
+    if grep -qE '(^|[;=])/tmp([;:]|$)' < <(flatpak info --show-permissions org.freecad.FreeCAD 2>/dev/null); then
       return 0
     fi
     echo "fcrun: $what is under /tmp ($path), and the FreeCAD sandbox cannot" >&2

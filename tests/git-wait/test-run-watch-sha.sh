@@ -50,7 +50,7 @@ fail() {
 }
 
 skip_filter() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -158,7 +158,7 @@ if ! skip_filter "$label"; then
   write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output" &&
     grep -q "2 run(s), 0 pending" "$MOCK_DIR/stderr"; then
     pass "$label"
   else
@@ -174,8 +174,8 @@ if ! skip_filter "$label"; then
   write_gt_mock in_progress "" success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
-  if [[ "$exit_code" == "2" ]] && echo "$output" | grep -q "^status: timeout" &&
-    ! echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "2" ]] && grep -q "^status: timeout" <<<"$output" &&
+    ! grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -189,8 +189,8 @@ if ! skip_filter "$label"; then
   write_gt_mock completed failure failure completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
-    echo "$output" | grep -q "run-1075:failure"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: fail" <<<"$output" &&
+    grep -q "run-1075:failure" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -204,8 +204,8 @@ if ! skip_filter "$label"; then
   write_gt_mock completed success success completed success failure
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
-    echo "$output" | grep -q "release"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: fail" <<<"$output" &&
+    grep -q "release" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -218,8 +218,8 @@ if ! skip_filter "$label"; then
   write_gt_mock completed cancelled success completed success success
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail" &&
-    echo "$output" | grep -q "cancelled"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: fail" <<<"$output" &&
+    grep -q "cancelled" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -232,7 +232,7 @@ if ! skip_filter "$label"; then
   write_gt_mock completed success success completed success success
   exit_code=0
   output=$(run_watch --sha "$OTHER_SHA" --initial-delay 0 --interval 1 --timeout 0 --idle-timeout 0 --no-run-timeout 2) || exit_code=$?
-  if [[ "$exit_code" == "3" ]] && echo "$output" | grep -q "^status: no-workflow"; then
+  if [[ "$exit_code" == "3" ]] && grep -q "^status: no-workflow" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -257,7 +257,7 @@ if ! skip_filter "$label"; then
   write_gt_mock in_progress "" success completed success success newest-first
   exit_code=0
   output=$(run_watch --branch main --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -270,8 +270,8 @@ if ! skip_filter "$label"; then
   write_gt_mock in_progress "" success completed success success newest-first
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 2 --idle-timeout 0) || exit_code=$?
-  if [[ "$exit_code" == "2" ]] && echo "$output" | grep -q "^status: timeout" &&
-    ! echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "2" ]] && grep -q "^status: timeout" <<<"$output" &&
+    ! grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -288,7 +288,7 @@ if ! skip_filter "$label"; then
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --timeout 3 --alert-interval 1) || exit_code=$?
   if [[ "$exit_code" == "2" ]] && grep -q "still running after .*1 run(s) pending: CI" "$MOCK_DIR/stderr" &&
-    ! echo "$output" | grep -q "still running"; then
+    ! grep -q "still running" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -315,8 +315,8 @@ if ! skip_filter "$label"; then
   exit_code=0
   output=$(run_watch --sha "$OTHER_SHA" --initial-delay 0 --interval 1 --no-run-timeout 3) || exit_code=$?
   waits=$(grep -c "no runs yet for .*, still waiting (.*s of 3s)" "$MOCK_DIR/stderr" || true)
-  if [[ "$exit_code" == "3" ]] && echo "$output" | grep -q "^status: no-workflow" &&
-    [[ "$waits" -ge 2 ]] && ! echo "$output" | grep -q "still waiting"; then
+  if [[ "$exit_code" == "3" ]] && grep -q "^status: no-workflow" <<<"$output" &&
+    [[ "$waits" -ge 2 ]] && ! grep -q "still waiting" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code waits=$waits output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -342,7 +342,7 @@ EOF
   rm -f "$MOCK_DIR/polls"
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 10) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -352,8 +352,8 @@ fi
 label="defaults: idle-timeout disabled, 4h ceiling, alert/no-run flags documented"
 if ! skip_filter "$label"; then
   help=$(bash "$GIT_WAIT" --help 2>&1 || true)
-  if echo "$help" | grep -q -- "--idle-timeout 0" && echo "$help" | grep -q -- "--timeout 14400" &&
-    echo "$help" | grep -q -- "--alert-interval 300" && echo "$help" | grep -q -- "--no-run-timeout 600"; then
+  if grep -q -- "--idle-timeout 0" <<<"$help" && grep -q -- "--timeout 14400" <<<"$help" &&
+    grep -q -- "--alert-interval 300" <<<"$help" && grep -q -- "--no-run-timeout 600" <<<"$help"; then
     pass "$label"
   else
     fail "$label" "help text missing new defaults"
@@ -391,7 +391,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 3 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output" &&
     grep -q "run list failed" "$MOCK_DIR/stderr"; then
     pass "$label"
   else
@@ -406,8 +406,8 @@ if ! skip_filter "$label"; then
   wrap_list_polls 1000 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1 --max-poll-failures 3 --timeout 60) || exit_code=$?
-  if [[ "$exit_code" == "4" ]] && echo "$output" | grep -q "^status: error" &&
-    ! echo "$output" | grep -q "no-workflow" && [[ "$(cat "$MOCK_DIR/polls")" == "3" ]]; then
+  if [[ "$exit_code" == "4" ]] && grep -q "^status: error" <<<"$output" &&
+    ! grep -q "no-workflow" <<<"$output" && [[ "$(cat "$MOCK_DIR/polls")" == "3" ]]; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -421,7 +421,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 2 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 0 --max-poll-failures 3) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -435,7 +435,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 1000 fail
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --no-run-timeout 1 --max-poll-failures 0 --timeout 3) || exit_code=$?
-  if [[ "$exit_code" == "2" ]] && echo "$output" | grep -q "^status: timeout"; then
+  if [[ "$exit_code" == "2" ]] && grep -q "^status: timeout" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -449,7 +449,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 2 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 5) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output" &&
     grep -q "settling" "$MOCK_DIR/stderr" && grep -q "new run appeared" "$MOCK_DIR/stderr" &&
     grep -q "^runs: 2" "$MOCK_DIR/stderr"; then
     pass "$label"
@@ -465,7 +465,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 2 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 5) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: fail"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: fail" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$(cat "$MOCK_DIR/stderr")"
@@ -479,7 +479,7 @@ if ! skip_filter "$label"; then
   wrap_list_polls 1000 one
   exit_code=0
   output=$(run_watch --sha "$SHA" --initial-delay 0 --interval 1 --settle 2) || exit_code=$?
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass" &&
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output" &&
     grep -q "settling" "$MOCK_DIR/stderr"; then
     pass "$label"
   else

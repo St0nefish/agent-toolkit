@@ -29,7 +29,7 @@ mapfile -t scripts < <(find . -name '*.sh' -not -path './.git/*' -not -type l | 
 # Collect extensionless scripts in scripts/ dirs (exclude symlinks)
 while IFS= read -r f; do
   [[ -L "$f" ]] && continue
-  if head -1 "$f" 2>/dev/null | grep -qE '^#!/.*(bash|sh)'; then
+  if grep -qE '^#!/.*(bash|sh)' < <(head -1 "$f" 2>/dev/null); then
     scripts+=("$f")
   fi
 done < <(find . -path '*/scripts/*' -not -name '*.*' -not -path './.git/*' -type f | sort)

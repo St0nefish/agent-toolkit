@@ -27,7 +27,7 @@ MOCK_DIR=$(mktemp -d)
 run_test() {
   local expected_status="$1" expected_exit="$2" label="$3"
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -468,7 +468,7 @@ output=$(PATH="$MOCK_DIR:$PATH" bash "$GIT_WAIT" pr wait \
   --branch "test-branch" --timeout 4 --interval 1 --alert-interval 2 2>"$stderr_file") || exit_code=$?
 got_reason=$(echo "$output" | grep '^reason:' | head -1 | sed 's/^reason: *//')
 if [[ "$exit_code" == "2" && "$got_reason" == *"exceeded max wait"* ]] &&
-  grep -q "still running after" "$stderr_file" && ! echo "$output" | grep -q "still running"; then
+  grep -q "still running after" "$stderr_file" && ! grep -q "still running" <<<"$output"; then
   printf "  \033[32m✓\033[0m %s\n" "default idle-timeout is disabled; heartbeat is stderr-only"
   ((PASS++)) || true
 else

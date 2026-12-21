@@ -59,7 +59,7 @@ while IFS= read -r f; do
   fi
 
   # description required
-  if echo "$fm" | grep -q "^description:"; then
+  if grep -q "^description:" <<<"$fm"; then
     pass "$f — description present"
   else
     fail "$f — missing required field: description"
@@ -86,14 +86,14 @@ while IFS= read -r f; do
   fi
 
   # name required
-  if echo "$fm" | grep -q "^name:"; then
+  if grep -q "^name:" <<<"$fm"; then
     pass "$f — name present"
   else
     fail "$f — missing required field: name"
   fi
 
   # description required
-  if echo "$fm" | grep -q "^description:"; then
+  if grep -q "^description:" <<<"$fm"; then
     pass "$f — description present"
   else
     fail "$f — missing required field: description"

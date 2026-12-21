@@ -31,7 +31,7 @@ fail() {
 }
 # check <label> <expected: "0" or "nonzero"> <actual-exit-code> [detail]
 check() {
-  if [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"; then return; fi
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"; then return; fi
   local ok
   if [[ "$2" == "0" ]]; then
     [[ "$3" -eq 0 ]] && ok=1 || ok=0
@@ -46,7 +46,7 @@ RC=0
 OUT=""
 ERR=""
 run() {
-  if [[ -n "$FILTER" ]] && ! echo "$*" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$*"; then
     RC=0
     return
   fi
@@ -91,7 +91,7 @@ check "--check clean after generate" 0 "$RC"
 printf '\n# tampered\n' >>"$S/skills-catalog/git-wait/SKILL.md"
 run python3 "$CAT" --check
 check "--check fails on tampered catalog file" nonzero "$RC"
-if echo "$ERR" | grep -q "differs"; then pass "--check names the differing file"; else fail "--check names the differing file" "stderr: $ERR"; fi
+if grep -q "differs" <<<"$ERR"; then pass "--check names the differing file"; else fail "--check names the differing file" "stderr: $ERR"; fi
 
 run python3 "$CAT"
 check "regenerate repairs tampered file" 0 "$RC"
@@ -101,12 +101,12 @@ check "--check clean after repair" 0 "$RC"
 rm "$S/skills-catalog/session-summarize/scripts/sitrep"
 run python3 "$CAT" --check
 check "--check fails on missing catalog file" nonzero "$RC"
-if echo "$ERR" | grep -q "missing"; then pass "--check names the missing file"; else fail "--check names the missing file" "stderr: $ERR"; fi
+if grep -q "missing" <<<"$ERR"; then pass "--check names the missing file"; else fail "--check names the missing file" "stderr: $ERR"; fi
 
 echo stray >"$S/skills-catalog/git-wait/STRAY.md"
 run python3 "$CAT" --check
 check "--check fails on stray catalog file" nonzero "$RC"
-if echo "$ERR" | grep -q "not generated"; then pass "--check names the stray file"; else fail "--check names the stray file" "stderr: $ERR"; fi
+if grep -q "not generated" <<<"$ERR"; then pass "--check names the stray file"; else fail "--check names the stray file" "stderr: $ERR"; fi
 rm "$S/skills-catalog/git-wait/STRAY.md"
 
 # source drift: editing a skill must invalidate the committed catalog

@@ -42,7 +42,7 @@ fail() {
   printf "  \033[31m✗\033[0m %s  (%s)\n" "$1" "$2"
   ((FAIL++)) || true
 }
-skip_filter() { [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"; }
+skip_filter() { [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"; }
 
 check() {
   if skip_filter "$1"; then return; fi

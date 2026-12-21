@@ -7,7 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-if ! node --version | grep -qE 'v(2[3-9]|[3-9][0-9])'; then
+if ! grep -qE 'v(2[3-9]|[3-9][0-9])' < <(node --version); then
 	if [[ -n "${CI:-}" ]]; then
 		echo "node >= 23 required for TS type stripping and CI is set — refusing to skip" >&2
 		exit 1

@@ -61,7 +61,7 @@ assert_dir_gone() {
 
 assert_output_contains() {
   local label="$1" needle="$2" haystack="$3"
-  if echo "$haystack" | grep -qF "$needle" 2>/dev/null; then
+  if grep -qF -- "$needle" 2>/dev/null <<<"$haystack"; then
     printf "  \033[32m✓\033[0m %s\n" "$label"
     ((PASS++)) || true
   else
@@ -126,7 +126,7 @@ assert_output_contains "occupied path reports blocking error" "target worktree p
 
 echo "── worktree-list.sh ──"
 OUTPUT=$(bash "$LIST_SCRIPT" 2>/dev/null)
-if echo "$OUTPUT" | grep -q "feature/auth"; then
+if grep -q "feature/auth" <<<"$OUTPUT"; then
   printf "  \033[32m✓\033[0m list shows created worktree\n"
   ((PASS++)) || true
 else

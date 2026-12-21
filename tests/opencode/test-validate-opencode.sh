@@ -39,8 +39,8 @@ run() {
 
 # expect_output <label> <pattern>
 expect_output() {
-	if [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"; then return; fi
-	if echo "$OUT" | grep -q "$2"; then pass "$1"; else fail "$1" "no match for: $2"; fi
+	if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"; then return; fi
+	if grep -q "$2" <<<"$OUT"; then pass "$1"; else fail "$1" "no match for: $2"; fi
 }
 
 # --- build a clean fixture repo --------------------------------------------
@@ -90,7 +90,7 @@ EOF
 S="$TMP/clean"
 mk_clean "$S"
 run bash "$S/.github/scripts/validate-opencode.sh"
-if [[ -z "$FILTER" ]] || echo "clean fixture passes" | grep -qi "$FILTER"; then
+if [[ -z "$FILTER" ]] || grep -qi "$FILTER" <<<"clean fixture passes"; then
 	if [[ $RC -eq 0 ]]; then pass "clean fixture passes"; else fail "clean fixture passes" "exit=$RC: $OUT"; fi
 fi
 
@@ -122,7 +122,7 @@ expect_output "names non-executable script" "not executable"
 
 # --- real tree passes the real validator --------------------------------------
 run bash "$VALIDATOR"
-if [[ -z "$FILTER" ]] || echo "real tree passes" | grep -qi "$FILTER"; then
+if [[ -z "$FILTER" ]] || grep -qi "$FILTER" <<<"real tree passes"; then
 	if [[ $RC -eq 0 ]]; then pass "real plugins-opencode/ passes validator"; else fail "real plugins-opencode/ passes validator" "exit=$RC: $OUT"; fi
 fi
 

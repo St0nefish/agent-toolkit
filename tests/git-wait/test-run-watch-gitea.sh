@@ -45,7 +45,7 @@ fail() {
 }
 
 skip_filter() {
-  [[ -n "$FILTER" ]] && ! echo "$1" | grep -qi "$FILTER"
+  [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -137,7 +137,7 @@ if ! skip_filter "$label"; then
     --initial-delay 0 --interval 0 --no-run-timeout 0 2>"$MOCK_DIR/stderr") || exit_code=$?
   stderr=$(cat "$MOCK_DIR/stderr")
 
-  if [[ "$exit_code" == "0" ]] && echo "$output" | grep -q "^status: pass"; then
+  if [[ "$exit_code" == "0" ]] && grep -q "^status: pass" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$stderr"
@@ -158,7 +158,7 @@ if ! skip_filter "$label"; then
     --initial-delay 0 --interval 0 --no-run-timeout 0 2>"$MOCK_DIR/stderr") || exit_code=$?
   stderr=$(cat "$MOCK_DIR/stderr")
 
-  if [[ "$exit_code" == "3" ]] && echo "$output" | grep -q "^status: no-workflow"; then
+  if [[ "$exit_code" == "3" ]] && grep -q "^status: no-workflow" <<<"$output"; then
     pass "$label"
   else
     fail "$label" "exit=$exit_code output=$output stderr=$stderr"

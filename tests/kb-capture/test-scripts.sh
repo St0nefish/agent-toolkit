@@ -23,7 +23,7 @@ run_test() {
   shift 2
   local cmd=("$@")
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -45,7 +45,7 @@ run_test_output() {
   shift 2
   local cmd=("$@")
 
-  if [[ -n "$FILTER" ]] && ! echo "$label" | grep -qi "$FILTER"; then
+  if [[ -n "$FILTER" ]] && ! grep -qi "$FILTER" <<<"$label"; then
     ((SKIP++)) || true
     return 0
   fi
@@ -53,7 +53,7 @@ run_test_output() {
   local output
   output=$("${cmd[@]}" 2>/dev/null) || true
 
-  if echo "$output" | grep -qE "$expected_pattern"; then
+  if grep -qE "$expected_pattern" <<<"$output"; then
     printf "  \033[32m✓\033[0m match  %s\n" "$label"
     ((PASS++)) || true
   else
