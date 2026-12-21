@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 README_CONTENT=$(cat "$REPO_ROOT/README.md")
-CLAUDE_CONTENT=$(cat "$REPO_ROOT/CLAUDE.md")
+CLAUDE_CONTENT=$(cat "$REPO_ROOT/AGENTS.md")
 SESSION_START=$(cat "$REPO_ROOT/plugins-copilot/session/commands/start.md")
 SESSION_ISSUE=$(cat "$REPO_ROOT/plugins-copilot/session/skills/session-issue/SKILL.md")
 SESSION_ORCH=$(cat "$REPO_ROOT/plugins-copilot/session/commands/orchestrate.md")
@@ -61,7 +61,7 @@ assert_contains "auto-session-title references extension" "Copilot extension" "$
 echo "── retired plugin surface removed ──"
 assert_not_contains "README no longer links old plugin dir" "plugins-copilot/git-worktree" "$README_CONTENT"
 assert_not_contains "marketplace no longer lists git-worktree plugin" '"name": "git-worktree"' "$MARKETPLACE"
-STALE=$(cd "$REPO_ROOT" && rg -n "plugins-copilot/git-worktree|git-worktree plugin|worktree-whitelist.sh|/worktree-create|/worktree-remove|worktree-parallel-work" README.md CLAUDE.md plugins-copilot/session plugins-claude/auto-session-title .github 2>/dev/null || true)
+STALE=$(cd "$REPO_ROOT" && rg -n "plugins-copilot/git-worktree|git-worktree plugin|worktree-whitelist.sh|/worktree-create|/worktree-remove|worktree-parallel-work" README.md AGENTS.md plugins-copilot/session plugins-claude/auto-session-title .github 2>/dev/null || true)
 if [[ -z "$STALE" ]]; then
   printf "  \033[32m✓\033[0m no stale plugin references in migrated surfaces\n"
   ((PASS++)) || true
