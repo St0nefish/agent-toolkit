@@ -3,7 +3,7 @@
 #
 # validate-all.sh is documented as the single local equivalent of CI. That claim
 # is only true if the two lists agree, and a comment asking humans to keep them
-# in step is exactly the kind of thing that silently rots — CLAUDE.md claimed
+# in step is exactly the kind of thing that silently rots — AGENTS.md claimed
 # "four checks" while CI ran five, and the missing one had no local equivalent
 # at all. This turns that convention into a check.
 #

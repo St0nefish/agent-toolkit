@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # validate-all.sh — run every check CI runs, in one command.
 #
-# This is the single source of truth for "what CI will check". CLAUDE.md points
+# This is the single source of truth for "what CI will check". AGENTS.md points
 # here rather than listing the commands, so the docs cannot drift out of sync
 # with the workflow the way `rumdl .` did (it was never a valid invocation, so
 # the documented markdown lint silently never ran).
