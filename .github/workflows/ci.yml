@@ -16,7 +16,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       - name: Filter Claude-only changes
@@ -39,7 +39,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # Fails on any GitHub-hosted Linux runner label.
       - name: no-hosted-linux
@@ -60,9 +60,9 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The OpenCode suites need node >= 23 (type stripping); the runner image has an older one.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -84,7 +84,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Validate command and skill frontmatter
         run: bash .github/scripts/validate-frontmatter.sh
 
@@ -94,7 +94,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install rumdl
         run: |
           curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/rumdl.tar.gz" \
@@ -111,7 +111,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: Find and lint shell scripts
