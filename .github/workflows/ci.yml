@@ -41,14 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Hosted Linux minutes are billed: every Linux job runs on a self-hosted runner. The
-      # bracket keeps the pattern from matching this line.
+      # Fails on any GitHub-hosted Linux runner label.
       - name: no-hosted-linux
-        run: |
-          if grep -rn 'ubuntu[-]' .github/workflows; then
-            echo "::error::a workflow names a GitHub-hosted Linux runner; use self-hosted"
-            exit 1
-          fi
+        uses: St0nefish/ci-tools/actions/no-hosted-linux@e6f279d825806005febbaac38f64e7909ded5850 # v0.14.0
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
