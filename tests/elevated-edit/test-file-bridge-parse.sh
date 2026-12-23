@@ -34,13 +34,13 @@ assert_parse() {
 
 echo "── parse_source: remote forms ──"
 assert_parse "bare host:path (ssh alias, the bug fix)" \
-  "apollo:/etc/hosts" true "apollo" "/etc/hosts"
+  "server1:/etc/hosts" true "server1" "/etc/hosts"
 assert_parse "user@host:path (explicit user)" \
-  "root@apollo:/etc/hosts" true "root@apollo" "/etc/hosts"
+  "root@server1:/etc/hosts" true "root@server1" "/etc/hosts"
 assert_parse "host:path with relative remote path" \
-  "apollo:relative/file" true "apollo" "relative/file"
+  "server1:relative/file" true "server1" "relative/file"
 assert_parse "user@host:path with tilde-relative remote" \
-  "logan@apollo:~/.bashrc" true "logan@apollo" "~/.bashrc"
+  "admin@server1:~/.bashrc" true "admin@server1" "~/.bashrc"
 
 echo "── parse_source: local forms ──"
 assert_parse "absolute local path" \

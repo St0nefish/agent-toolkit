@@ -21,7 +21,7 @@ ASK	zpool labelclear /dev/sda
 ASK	zpool create -f tank sda
 ASK	zpool import -f tank
 ASK	zpool replace -f tank sda sdb
-ASK	ssh atlas 'zfs destroy npool/x'
+ASK	ssh server1 'zfs destroy tank/x'
 ASK	docker exec c zfs destroy tank/x
 ALLOW	zfs list -t snapshot
 ALLOW	zfs get all tank
@@ -40,7 +40,7 @@ ASK	docker volume rm data
 ASK	docker volume remove data
 ASK	docker volume prune
 ASK	docker volume prune -f
-ASK	docker --context atlas volume rm data
+ASK	docker --context server1 volume rm data
 ASK	docker -H ssh://h volume rm data
 ASK	docker system prune
 ASK	docker system prune -af --volumes

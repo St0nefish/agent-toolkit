@@ -149,17 +149,17 @@ fi
 
 label="[gitea] no auto-merge signal on this platform → idle timeout fires normally"
 if ! skip_filter "$label"; then
-  write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
+  write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git"
   cat >"$MOCK_DIR/gt" <<'EOF2'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "pr list")
-    echo '[{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/32"}]'
+    echo '[{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://gitea.example.com/owner/repo/pulls/32"}]'
     exit 0
     ;;
   "pr view")
-    echo '{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"merged_at":null,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/32"}'
+    echo '{"number":32,"title":"Test PR","body":"","state":"open","author":"u","head":"test-branch","base":"main","labels":[],"assignees":[],"mergeable":true,"merged":false,"merged_at":null,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","url":"https://gitea.example.com/owner/repo/pulls/32"}'
     exit 0
     ;;
 esac

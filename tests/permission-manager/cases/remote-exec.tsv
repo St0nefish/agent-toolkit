@@ -68,7 +68,7 @@ ASK	docker exec c git push -f
 ASK	docker exec -it c sh -c 'git push -f'
 ASK	docker exec -u root -w /srv c rm -rf /
 ASK	docker exec --env A=1 c rm -rf /
-ASK	docker --context atlas exec c rm -rf ~
+ASK	docker --context server1 exec c rm -rf ~
 ASK	docker container exec c rm -rf /
 ASK	docker compose exec web sh -c 'rm -rf /data'
 ASK	docker compose -f x.yml exec -T web rm -rf /
