@@ -12,7 +12,7 @@ jobs:
   # workflow paths-ignore so the required ci-pass check still reports.
   changes:
     name: Detect changed paths
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -37,9 +37,19 @@ jobs:
     name: Validate plugin structure
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v5
+
+      # Hosted Linux minutes are billed: every Linux job runs on a self-hosted runner. The
+      # bracket keeps the pattern from matching this line.
+      - name: no-hosted-linux
+        run: |
+          if grep -rn 'ubuntu[-]' .github/workflows; then
+            echo "::error::a workflow names a GitHub-hosted Linux runner; use self-hosted"
+            exit 1
+          fi
+
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
       - name: Validate plugins
@@ -53,7 +63,7 @@ jobs:
     name: Plugin tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v5
       - name: Install dependencies
@@ -72,7 +82,7 @@ jobs:
     name: Validate frontmatter
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v5
       - name: Validate command and skill frontmatter
@@ -82,7 +92,7 @@ jobs:
     name: Lint markdown
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v5
       - name: Install rumdl
@@ -99,9 +109,11 @@ jobs:
     name: Lint shell scripts
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v5
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: Find and lint shell scripts
         run: bash .github/scripts/lint-shell.sh
 
@@ -109,7 +121,7 @@ jobs:
     name: ci-pass
     needs: [changes, validate, test, validate-frontmatter, lint-markdown, lint-shell]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Check upstream results
         run: |
