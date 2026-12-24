@@ -57,7 +57,7 @@
     },
     {
       "name": "sf-ship",
-      "version": "e2706b65f3d9",
+      "version": "0d10f13a7f01",
       "files": [
         "SKILL.md",
         "scripts/git-wait"

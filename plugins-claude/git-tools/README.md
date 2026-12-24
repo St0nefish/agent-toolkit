@@ -53,11 +53,13 @@ repo detected as `github` or `gitea`.
 4. Commit with a structured message
 5. Push to origin (sets upstream on first push)
 6. Create the PR via `gh pr create` / `gt pr create` (skipped if already exists)
-7. Watch CI via `git-wait run watch` until it passes, fails, or merges
-8. Wait for merge via `git-wait pr wait` — on GitHub this waits on an
-   auto-merge bot if one is configured; on Gitea the flow never relies on a
-   scheduled merge, so it merges once the required checks are green
-9. Return to the default branch and `git pull`
+7. On GitHub, arm auto-merge if the base branch has required checks and nothing
+   has armed it, so arm-triggered checks start
+8. Watch CI via `git-wait run watch` until it passes, fails, or merges
+9. Wait for merge via `git-wait pr wait` — an armed GitHub PR merges by itself;
+   on Gitea the flow never relies on a scheduled merge, so it merges once the
+   required checks are green
+10. Return to the default branch and `git pull`
 
 ## Dependencies
 
