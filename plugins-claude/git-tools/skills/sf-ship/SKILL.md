@@ -174,6 +174,32 @@ a PR comment (`gh pr comment` / `gt pr comment N --body "Closes #N"`) and tell
 the user the body could not be updated, since a comment does not auto-close
 the issue on merge.
 
+**GitHub: arm the PR now, before watching CI.** Where nothing arms a PR on open,
+arming is your job, and on two-tier repos the slow check starts only once the PR
+is armed: watched unarmed, CI looks green while a required check never ran.
+
+```bash
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+auto=$(gh api "repos/$repo" --jq .allow_auto_merge)
+# Required checks from rulesets plus classic branch protection.
+required=$(( $(gh api "repos/$repo/rules/branches/$default" \
+    --jq '[.[] | select(.type == "required_status_checks")] | length') +
+  $(gh api "repos/$repo/branches/$default" \
+    --jq '.protection.required_status_checks.contexts // [] | length') ))
+armed=$(gh pr view N --json autoMergeRequest --jq '.autoMergeRequest != null')
+[ "$auto" = true ] && [ "$required" -gt 0 ] && [ "$armed" = false ] &&
+  gh pr merge N --auto --merge
+```
+
+- With auto-merge off or no required check, do **not** arm: `--auto` would merge
+  at once, ahead of CI. Merge in step 7 instead.
+- Arming approves the merge. Arm only the PR for the work being shipped, never a
+  fork's, a bot's or another author's PR unless the user asks.
+- If the user asked you not to merge yet, do not arm. If you stop on a failure
+  and the PR should not merge by itself, run `gh pr merge N --disable-auto`.
+
+`gitea`: nothing to arm; step 7 merges.
+
 ### 6. Watch CI — **every job, to completion**
 
 ```bash
@@ -247,10 +273,9 @@ gate:
 gitea:  gt pr merge N --merge
 ```
 
-On `github`, if the repo's auto-merge bot will merge the PR (configured and enabled
-on it), just run the wait below. If no bot will merge (none configured, or it has
-not enabled auto-merge on the PR), merge once the required checks are green, then
-wait:
+On `github`, a PR armed in step 5 (or by the repo's workflows) merges by itself:
+just run the wait below. If it is not armed (auto-merge off, or no required
+check), merge once CI is green, then wait:
 
 ```bash
 github: gh pr merge N --merge --delete-branch
@@ -405,7 +430,7 @@ The step-9 worktree cleanup is gated twice: it runs only when step 0 detected a 
 
 - Do **not** guess `gh`/`gt` flags — use the map in the sibling `git-wait` skill, or run `--help` to confirm.
 - Do **not** use plain `--force`/`-f`/`+refspec`, and do **not** force-push a shared or default branch unless the user explicitly names it; `--force-with-lease` on your own PR branch (one you created this session for this PR that no one else has pushed to) is fine.
-- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub the auto-merge bot normally merges; use `gh pr merge` / `gt pr merge` only when no bot will (always on Gitea in this flow).
+- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub an armed PR merges by itself (arm with `--auto`, step 5); run `gh pr merge` without `--auto` only on an unarmed PR (always `gt pr merge` on Gitea in this flow).
 - Do **not** end the session on a feature branch after a merge — return to the default branch and pull.
 - Do **not** report "CI passed" off a partial check set — a rollup that is green only because a workflow has not been queued yet is not a pass. Confirm every expected check is present *and* terminal.
 - Do **not** stop watching at the merge. A release/publish/deploy workflow triggered by the merge is invisible to the PR's checks; step 8 exists specifically to catch it, and skipping it is how a failed release gets reported as a successful ship.
