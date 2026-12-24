@@ -58,7 +58,7 @@ skip_filter() {
 # ---------------------------------------------------------------------------
 
 write_git_mock() {
-  write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
+  write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git"
 }
 
 # Mock gt with TWO runs sharing one head_sha, each independently configurable.
@@ -75,18 +75,18 @@ write_gt_mock() {
   # Empty conclusion (run still executing) is null on the real server.
   c1n='"'"$c1"'"'; [[ -z "$c1" ]] && c1n=null
   c2n='"'"$c2"'"'; [[ -z "$c2" ]] && c2n=null
-  r1='{"id":1075,"status":"'"$s1"'","conclusion":'"$c1n"',"workflow":"CI","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075"}'
-  r2='{"id":1076,"status":"'"$s2"'","conclusion":'"$c2n"',"workflow":"Release","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}'
+  r1='{"id":1075,"status":"'"$s1"'","conclusion":'"$c1n"',"workflow":"CI","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://gitea.example.com/owner/repo/actions/runs/1075"}'
+  r2='{"id":1076,"status":"'"$s2"'","conclusion":'"$c2n"',"workflow":"Release","branch":"main","commit":"'"$SHA"'","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://gitea.example.com/owner/repo/actions/runs/1076"}'
   if [[ "$order" == "newest-first" ]]; then runs="$r2,$r1"; else runs="$r1,$r2"; fi
   cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
 case "\$1 \$2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "run list") echo '[$runs]'; exit 0 ;;
   "run view")
     case "\$3" in
-      1075) echo '{"id":1075,"status":"$s1","conclusion":$c1n,"workflow":"CI","branch":"main","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1075","jobs":[{"id":1,"name":"build","status":"completed","conclusion":"$j1","steps":[]}]}'; exit 0 ;;
-      1076) echo '{"id":1076,"status":"$s2","conclusion":$c2n,"workflow":"Release","branch":"main","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076","jobs":[{"id":2,"name":"release","status":"completed","conclusion":"$j2","steps":[]}]}'; exit 0 ;;
+      1075) echo '{"id":1075,"status":"$s1","conclusion":$c1n,"workflow":"CI","branch":"main","event":"push","created_at":"2026-06-01T12:00:00Z","started_at":"2026-06-01T12:00:00Z","url":"https://gitea.example.com/owner/repo/actions/runs/1075","jobs":[{"id":1,"name":"build","status":"completed","conclusion":"$j1","steps":[]}]}'; exit 0 ;;
+      1076) echo '{"id":1076,"status":"$s2","conclusion":$c2n,"workflow":"Release","branch":"main","event":"push","created_at":"2026-06-01T12:01:00Z","started_at":"2026-06-01T12:01:00Z","url":"https://gitea.example.com/owner/repo/actions/runs/1076","jobs":[{"id":2,"name":"release","status":"completed","conclusion":"$j2","steps":[]}]}'; exit 0 ;;
     esac
     ;;
 esac

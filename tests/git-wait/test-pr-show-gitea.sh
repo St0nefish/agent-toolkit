@@ -51,7 +51,7 @@ skip_filter() {
 }
 
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
-write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
+write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git"
 
 # write_gt_mock <pr-list-state> <pr-list-merged> <pr-view-body-or-"FAIL">
 #
@@ -63,9 +63,9 @@ write_gt_mock() {
   cat >"$MOCK_DIR/gt" <<EOF
 #!/usr/bin/env bash
 case "\$1 \$2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "pr list")
-    echo '[{"number":7,"title":"Add widget","body":"","state":"$list_state","author":"stonefish","head":"feature-widget","base":"master","labels":[],"assignees":[],"mergeable":false,"merged":$list_merged,"created_at":"2026-05-31T09:00:00Z","updated_at":"2026-06-01T10:00:00Z","url":"https://git.stonefish.tech/owner/repo/pulls/7"}]'
+    echo '[{"number":7,"title":"Add widget","body":"","state":"$list_state","author":"stonefish","head":"feature-widget","base":"master","labels":[],"assignees":[],"mergeable":false,"merged":$list_merged,"created_at":"2026-05-31T09:00:00Z","updated_at":"2026-06-01T10:00:00Z","url":"https://gitea.example.com/owner/repo/pulls/7"}]'
     exit 0
     ;;
   "pr view")
@@ -117,7 +117,7 @@ if ! skip_filter "$label"; then
   "assignees": ["stonefish"],
   "created_at": "2026-05-31T09:00:00Z",
   "updated_at": "2026-06-01T10:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/pulls/7"
+  "url": "https://gitea.example.com/owner/repo/pulls/7"
 }'
 
   exit_code=0
@@ -129,7 +129,7 @@ if ! skip_filter "$label"; then
   [[ "$exit_code" == "0" ]] || errs+=("exit=$exit_code")
   grep -q "^status: merged" <<<"$output" || errs+=("no 'status: merged'")
   grep -q "^pr_number: 7" <<<"$output" || errs+=("no 'pr_number: 7'")
-  grep -q "^url: https://git.stonefish.tech/owner/repo/pulls/7" <<<"$output" || errs+=("wrong url")
+  grep -q "^url: https://gitea.example.com/owner/repo/pulls/7" <<<"$output" || errs+=("wrong url")
 
   if [[ ${#errs[@]} -eq 0 ]]; then
     pass "$label"
@@ -154,7 +154,7 @@ if ! skip_filter "$label"; then
   "author": "stonefish", "head": "feature-widget", "base": "master",
   "labels": [], "assignees": [],
   "created_at": "2026-05-31T09:00:00Z", "updated_at": "2026-05-31T09:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/pulls/7"
+  "url": "https://gitea.example.com/owner/repo/pulls/7"
 }'
 
   exit_code=0

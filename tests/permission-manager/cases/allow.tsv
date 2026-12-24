@@ -136,10 +136,10 @@ ALLOW	docker logs --tail 50 x
 ALLOW	docker version
 ALLOW	docker info
 ALLOW	docker stats --no-stream
-ALLOW	docker --context atlas ps
+ALLOW	docker --context server1 ps
 ALLOW	docker compose ps
 ALLOW	docker compose -f /x/compose.yaml logs svc
-ALLOW	docker --context atlas compose -f /x/compose.yaml ps
+ALLOW	docker --context server1 compose -f /x/compose.yaml ps
 PASS	docker compose config
 # --- system ---
 ALLOW	systemctl status sshd

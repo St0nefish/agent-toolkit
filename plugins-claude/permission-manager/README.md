@@ -120,7 +120,7 @@ shared with `scripts/check.jq` (see "Symlinks" below).
   realpath failure, more than 128 paths or 32 KB of paths passes through. An
   operand of a recursive reader (`grep -r`, `rg`) that resolves to a directory
   must also lie inside the hook's working directory or `/tmp` (both resolved):
-  `grep -r PASSWORD /npool/docker/data` would print every `.env` below it, so
+  `grep -r PASSWORD /srv/docker/data` would print every `.env` below it, so
   it passes through. A
   literal `/dev/fd/...`, `/dev/std*` or `/proc/*/fd/...` operand never
   resolves clean (it can name a directory opened by a redirect, as in `cat

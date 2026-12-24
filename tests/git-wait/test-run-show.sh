@@ -55,7 +55,7 @@ skip_filter() {
 }
 
 # Mock git: report a Gitea remote so platform detection resolves to "gitea".
-write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
+write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git"
 
 # Mock gt:
 #  - auth status   -> gitea platform detection
@@ -67,7 +67,7 @@ write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
 cat >"$MOCK_DIR/gt" <<EOF2
 #!/usr/bin/env bash
 case "\$1 \$2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "run view")
     if [[ "\$*" != *"--json"* ]]; then
       touch "$SENTINEL"
@@ -80,7 +80,7 @@ case "\$1 \$2" in
   "id": 1075, "status": "completed", "conclusion": "success",
   "workflow": "CI", "branch": "feature-x", "event": "push",
   "created_at": "2026-05-30T12:00:00Z", "started_at": "2026-05-30T12:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075",
+  "url": "https://gitea.example.com/owner/repo/actions/runs/1075",
   "jobs": [
     {"id": 1, "name": "build", "status": "completed", "conclusion": "success", "steps": []},
     {"id": 2, "name": "test", "status": "completed", "conclusion": "failure", "steps": []}
@@ -97,7 +97,7 @@ JSON
     "workflow": "CI", "branch": "feature-x", "commit": "abcdef1234567890abcdef1234567890abcdef12",
     "event": "push", "created_at": "2026-05-30T12:00:00Z",
     "started_at": "2026-05-30T12:00:00Z",
-    "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
+    "url": "https://gitea.example.com/owner/repo/actions/runs/1075"
   }
 ]
 JSON
@@ -128,7 +128,7 @@ if ! skip_filter "$label"; then
   [[ "$exit_code" == "0" ]] || errs+=("exit=$exit_code")
   grep -q "^status: fail" <<<"$output" || errs+=("no 'status: fail'")
   grep -q "^failed_jobs: test" <<<"$output" || errs+=("failed_jobs missing 'test'")
-  grep -q "^url: https://git.stonefish.tech/owner/repo/actions/runs/1075" <<<"$output" || errs+=("wrong url")
+  grep -q "^url: https://gitea.example.com/owner/repo/actions/runs/1075" <<<"$output" || errs+=("wrong url")
 
   if [[ ${#errs[@]} -eq 0 ]]; then
     pass "$label"
@@ -166,10 +166,10 @@ if ! skip_filter "$label"; then
   cat >"$MOCK_DIR/gt" <<'EOF2'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "run view") echo "404 Not Found" >&2; exit 1 ;;
   "run list")
-    echo '[{"id":1076,"status":"completed","conclusion":"success","workflow":"CI","branch":"feature-x","commit":"abcdef1234567890abcdef1234567890abcdef12","event":"push","created_at":"2026-05-30T12:00:00Z","started_at":"2026-05-30T12:00:00Z","url":"https://git.stonefish.tech/owner/repo/actions/runs/1076"}]'
+    echo '[{"id":1076,"status":"completed","conclusion":"success","workflow":"CI","branch":"feature-x","commit":"abcdef1234567890abcdef1234567890abcdef12","event":"push","created_at":"2026-05-30T12:00:00Z","started_at":"2026-05-30T12:00:00Z","url":"https://gitea.example.com/owner/repo/actions/runs/1076"}]'
     exit 0
     ;;
 esac

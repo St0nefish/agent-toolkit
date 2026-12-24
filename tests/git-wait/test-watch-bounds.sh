@@ -45,11 +45,11 @@ gw() {
 echo "── --timeout ceiling on no-run paths ──"
 
 write_empty_gt() {
-  write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git"
+  write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git"
   cat >"$MOCK_DIR/gt" <<'EOS'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "run list") echo '[]'; exit 0 ;;
 esac
 echo "unexpected gt call: $*" >&2

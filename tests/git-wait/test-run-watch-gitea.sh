@@ -55,7 +55,7 @@ skip_filter() {
 # Mock git: Gitea remote + a configurable rev-parse SHA for the branch.
 write_git_mock() {
   local sha="$1"
-  write_mock_git "$MOCK_DIR" "https://git.stonefish.tech/owner/repo.git" \
+  write_mock_git "$MOCK_DIR" "https://gitea.example.com/owner/repo.git" \
     "  \"rev-parse feature-widget\"|\"rev-parse origin/feature-widget\") echo \"$sha\" ;;"
 }
 
@@ -71,7 +71,7 @@ write_gt_mock() {
   cat >"$MOCK_DIR/gt" <<EOF2
 #!/usr/bin/env bash
 case "\$1 \$2" in
-  "auth status") echo '[{"host":"https://git.stonefish.tech"}]'; exit 0 ;;
+  "auth status") echo '[{"host":"https://gitea.example.com"}]'; exit 0 ;;
   "run list")
     branch=""; commit=""
     args=("\$@")
@@ -91,7 +91,7 @@ case "\$1 \$2" in
     "workflow": "CI", "branch": "", "commit": "$RUN_SHA",
     "event": "pull_request", "created_at": "2026-06-01T12:00:00Z",
     "started_at": "2026-06-01T12:00:00Z",
-    "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075"
+    "url": "https://gitea.example.com/owner/repo/actions/runs/1075"
   }
 ]
 JSON
@@ -103,7 +103,7 @@ JSON
   "id": 1075, "status": "completed", "conclusion": "success",
   "workflow": "CI", "branch": "", "event": "pull_request",
   "created_at": "2026-06-01T12:00:00Z", "started_at": "2026-06-01T12:00:00Z",
-  "url": "https://git.stonefish.tech/owner/repo/actions/runs/1075",
+  "url": "https://gitea.example.com/owner/repo/actions/runs/1075",
   "jobs": [
     {"id": 1, "name": "build", "status": "completed", "conclusion": "success",
      "steps": [{"name": "checkout", "status": "completed", "conclusion": "success", "number": 1}]}

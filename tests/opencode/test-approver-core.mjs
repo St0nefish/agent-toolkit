@@ -33,7 +33,7 @@ function harness(over = {}) {
 		prompt: { text: "POLICY", source: "default" },
 		judge: async ({ text }) => {
 			calls.push(text)
-			return { approve: /go ahead and open the PR/.test(text), reason: "judged", model: "atlas-fast/qwen3.5-9b" }
+			return { approve: /go ahead and open the PR/.test(text), reason: "judged", model: "local-fast/qwen3.5-9b" }
 		},
 		userMessages: async () => over.messages ?? [],
 		isSubagent: async () => over.subagent ?? false,
@@ -71,8 +71,8 @@ await t("resolveModel: literal, tier override, fuzzy fallback, none", async () =
 		{ providerID: "a", id: "big-opus-1" },
 		{ providerID: "b", id: "tiny-haiku-2" },
 	]
-	assert.deepEqual(await core.resolveModel("atlas-fast/qwen3.5-9b", {}, list), { providerID: "atlas-fast", id: "qwen3.5-9b" })
-	assert.deepEqual(await core.resolveModel("haiku", { haiku: "atlas-fast/qwen3.5-9b" }, list), { providerID: "atlas-fast", id: "qwen3.5-9b" })
+	assert.deepEqual(await core.resolveModel("local-fast/qwen3.5-9b", {}, list), { providerID: "local-fast", id: "qwen3.5-9b" })
+	assert.deepEqual(await core.resolveModel("haiku", { haiku: "local-fast/qwen3.5-9b" }, list), { providerID: "local-fast", id: "qwen3.5-9b" })
 	assert.deepEqual(await core.resolveModel("haiku", {}, list), { providerID: "b", id: "tiny-haiku-2" })
 	assert.equal(await core.resolveModel("sonnet", {}, list), undefined)
 	assert.equal(await core.resolveModel("haiku", {}, async () => Promise.reject(new Error("x"))), undefined)
@@ -149,7 +149,7 @@ await t("gh pr create: approved with an authorizing message, escalated without",
 await t("the configured model is recorded in the log entry", async () => {
 	const { deps } = harness({ messages: ["go ahead and open the PR"] })
 	const out = await core.decide(ev("shell", ["gh pr create"]), deps)
-	assert.equal(out.entry.model, "atlas-fast/qwen3.5-9b")
+	assert.equal(out.entry.model, "local-fast/qwen3.5-9b")
 })
 
 await t("compound shell command is judged against all subcommands", async () => {
@@ -335,7 +335,7 @@ await t("judgeMode defaults to text and rejects unknown values", () => {
 })
 
 await t("model refs accept #variant: literal, tier override, tier suffix, fuzzy", async () => {
-	assert.deepEqual(core.parseModelRef("atlas-general/qwen3.8-27b#nothink"), { providerID: "atlas-general", id: "qwen3.8-27b", variant: "nothink" })
+	assert.deepEqual(core.parseModelRef("local-general/qwen3.8-27b#nothink"), { providerID: "local-general", id: "qwen3.8-27b", variant: "nothink" })
 	assert.deepEqual(core.parseModelRef("a/b"), { providerID: "a", id: "b" })
 	assert.equal(core.modelLabel({ providerID: "a", id: "b", variant: "v" }), "a/b#v")
 	assert.equal(core.modelLabel({ providerID: "a", id: "b" }), "a/b")
