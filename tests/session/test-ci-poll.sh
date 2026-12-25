@@ -54,6 +54,9 @@ write_mock_gh() {
   cat >"$MOCK_DIR/gh" <<'MOCK_HEADER'
 #!/usr/bin/env bash
 # Mock gh script — reads GH_MOCK_MODE from environment
+# The required-check lookup: a PR into master with no protection.
+[[ "$*" == *"--json baseRefName"* ]] && { echo '{"baseRefName":"master"}'; exit 0; }
+[[ "$1" == "api" ]] && exit 0
 MOCK_HEADER
   cat >>"$MOCK_DIR/gh"
   chmod +x "$MOCK_DIR/gh"

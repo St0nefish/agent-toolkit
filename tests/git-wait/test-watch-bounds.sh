@@ -90,6 +90,9 @@ write_gh_mock() {
   cat >"$MOCK_DIR/gh" <<EOS
 #!/usr/bin/env bash
 case "\$*" in
+  *"--json baseRefName"*) echo '{"baseRefName":"master"}' ;;
+  "api repos/{owner}/{repo}/rules/"*) echo '[]' ;;
+  "api repos/{owner}/{repo}/branches/"*) echo '{}' ;;
   *"--json number,url"*) echo '{"number":7,"url":"https://github.com/test/repo/pull/7"}' ;;
   *"state,statusCheckRollup"*)
     if [[ "$mode" == "fail" ]]; then echo "api down" >&2; exit 1; fi

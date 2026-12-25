@@ -53,7 +53,8 @@ bash scripts/git-wait pr wait --branch NAME \
 
 Blocks until the PR for `NAME` merges, closes, or conflicts.
 Output: `status: merged|closed|blocked|timeout|error`, plus `pr_number`,
-`url`, `duration`, and (when relevant) `reason`.
+`url`, `duration`, and (when relevant) `reason`. On GitHub a failed required
+check ends the wait as `blocked`.
 
 ```bash
 bash scripts/git-wait run watch (--branch NAME | --sha SHA) \
@@ -73,7 +74,10 @@ close together produce two runs — the newest going green ends the watch while
 the other is still executing, and the watcher reports `status: pass`.
 
 `--sha` watches **every** run for one commit: pending while any of them is
-pending, failing if any run (or any job inside one) failed. Use it for anything
+pending, failing if any run (or any job inside one) failed. Scheduled and
+`workflow_dispatch` runs are ignored: they land on a branch tip without the
+commit causing them, so watch a deploy that the merge starts by dispatch
+yourself. Use it for anything
 post-merge — a release, publish, or deploy run — where you care about the runs
 one specific merge caused. Pass one flag or the other, never both.
 
@@ -81,6 +85,11 @@ one specific merge caused. Pass one flag or the other, never both.
 commit is resolvable locally and rejected otherwise, because `gh run list
 --commit` matches nothing on a short SHA without erroring — which would
 otherwise surface as a misleading `no-workflow`.
+
+**Required checks (GitHub).** With a PR, `--branch` is not `pass` until every
+required check of the base branch has reported. If all registered checks are
+green and one is still absent after 3600s (or `--no-run-timeout`), the result is `fail`
+with `reason: required check never reported: NAME`.
 
 **Patience defaults.** A running CI is never aborted for lack of visible
 progress: `run watch --idle-timeout` defaults to `0` (disabled; pass N to opt in to
