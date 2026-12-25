@@ -199,7 +199,7 @@ armed=$(gh pr view N --json autoMergeRequest --jq '.autoMergeRequest != null')
 - If the user asked you not to merge yet, do not arm. If you stop on a failure
   and the PR should not merge by itself, run `gh pr merge N --disable-auto`.
 
-`gitea`: nothing to arm; step 7 merges.
+`gitea`: nothing to arm; see step 7.
 
 ### 6. Watch CI — **every job, to completion**
 
@@ -260,11 +260,34 @@ complete:
   *merge* gate, not proof that every job finished — report the individual job
   results, not just the fan-in.
 
+**Required checks that report late (GitHub).** A required check can come from a second
+workflow that starts only after the first finishes (a `ci-slow` commit status,
+dispatched once the PR is armed). The watcher stays pending until every required
+check on the base branch has reported. `reason: required check never reported`
+means it never did: confirm the PR is armed (step 5), then read the repo's
+CI notes for what posts that check. To re-test a failed or stuck check of that
+kind, use the repo's documented command (for example
+`gh workflow run slow.yml --ref master -f pr=N`); a push re-tests it as well.
+
 **On failure:** if the failure is clearly caused by this change, fix forward within the unit (commit, push, re-watch step 6), at most twice for the same PR. Otherwise (flaky, infra, unrelated, unclear, or still failing after two attempts) stop the orchestrator and surface the failure to the user.
 
 ### 7. Wait for merge
 
-**This flow never relies on Gitea scheduling a merge** — `git-wait` cannot see
+**Gitea repo whose workflow merges by itself: do not merge.** Some workflows end
+in their own `merge` job. Check, and if this prints a file, skip the merge call
+and only run `pr wait` below; a PR that does not merge means that job or a gate
+before it failed. Confirm the match is a merge call, not a status read. Such a
+job may refuse an unarmed PR: read the workflow for what arms it (for example
+the PR's author, or a label such as `automerge` that only the owner adds). Do
+not add that label unasked; say what is needed. Where the author alone arms it,
+opening the PR means it merges on green. On this path add
+`--idle-timeout 1800` to the `pr wait` call: a queued merge job looks idle.
+
+```bash
+gitea:  grep -lE '^[^#]*/pulls/.*/merge' .gitea/workflows/*.y*ml .github/workflows/*.y*ml 2>/dev/null
+```
+
+**Otherwise this flow never relies on Gitea scheduling a merge** — `git-wait` cannot see
 whether `gt pr merge --auto` is armed, so nothing merges until you do. On
 `gitea`, once the required checks are green (step 6 complete), merge yourself
 first, and only then run the wait below to confirm the merge landed. CI is the
@@ -329,6 +352,10 @@ gitea:  merge_sha=$(gt pr view N --json merge_commit_sha --jq .merge_commit_sha)
   ```bash
   bash scripts/git-wait run watch --sha "$merge_sha" --interval 30   # + --settle 30 if workflow_run present
   ```
+
+**Dispatched runs are not watched.** `--sha` ignores scheduled and
+`workflow_dispatch` runs. If a post-merge workflow dispatches a release or
+deploy, find that run (`gh run list`) and watch it too.
 
 **Watch by SHA, not by branch.** `run watch --branch` follows a single run —
 the newest correlated to that branch. On a PR branch that is right, because one
@@ -423,7 +450,7 @@ If no arguments were given, infer title and body from the diff and recent commit
 
 ## Idempotency
 
-Each step probes state first and skips when there's nothing to do. Re-running the orchestrator after a partial run should pick up from wherever it left off — e.g. if the PR is already open, jump to step 6; if CI is already passing, jump to step 7; if the PR is already merged, jump to step 8 (post-merge run), then step 9.
+Each step probes state first and skips when there's nothing to do. Re-running the orchestrator after a partial run should pick up from wherever it left off — e.g. if the PR is already open, go to step 5 (skip creation, but still reconcile closing lines and arm); if CI is already passing, jump to step 7; if the PR is already merged, jump to step 8 (post-merge run), then step 9.
 
 The step-9 worktree cleanup is gated twice: it runs only when step 0 detected a linked worktree **and** the branch has merged. In the main checkout it is skipped entirely (current behavior preserved), and re-running after the worktree is already removed is a no-op — the worktree detection short-circuits.
 
@@ -431,7 +458,7 @@ The step-9 worktree cleanup is gated twice: it runs only when step 0 detected a 
 
 - Do **not** guess `gh`/`gt` flags — use the map in the sibling `git-wait` skill, or run `--help` to confirm.
 - Do **not** use plain `--force`/`-f`/`+refspec`, and do **not** force-push a shared or default branch unless the user explicitly names it; `--force-with-lease` on your own PR branch (one you created this session for this PR that no one else has pushed to) is fine.
-- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub an armed PR merges by itself (arm with `--auto`, step 5); run `gh pr merge` without `--auto` only on an unarmed PR (always `gt pr merge` on Gitea in this flow).
+- Do **not** merge before the required checks are green or while the PR is blocked — on GitHub an armed PR merges by itself (arm with `--auto`, step 5); run `gh pr merge` without `--auto` only on an unarmed PR (on Gitea `gt pr merge`, unless the workflow has its own merge job).
 - Do **not** end the session on a feature branch after a merge — return to the default branch and pull.
 - Do **not** report "CI passed" off a partial check set — a rollup that is green only because a workflow has not been queued yet is not a pass. Confirm every expected check is present *and* terminal.
 - Do **not** stop watching at the merge. A release/publish/deploy workflow triggered by the merge is invisible to the PR's checks; step 8 exists specifically to catch it, and skipping it is how a failed release gets reported as a successful ship.

@@ -34,11 +34,12 @@ own:
 - `git-wait platform` — echoes `github` or `gitea` for the current repo's
   origin remote, by matching it against the instances `gt` is logged in to.
 - `git-wait pr wait --branch NAME` — blocks until a PR merges, closes, or
-  conflicts, with a progress-aware idle timeout (idle timeout 5 min, hard
-  ceiling 60 min by default; tune with `--idle-timeout`/`--timeout`).
+  conflicts, or on GitHub a required check fails, with a progress-aware idle
+  timeout (idle timeout 5 min, hard ceiling 4h by default; tune with `--idle-timeout`/`--timeout`).
 - `git-wait run watch --branch NAME` — blocks until CI finishes, aggregating
-  per-job status and dumping failed job logs to stderr (same default
-  timeouts, plus a 60s initial delay for CI startup).
+  per-job status and dumping failed job logs to stderr (hard ceiling 4h, plus
+  a 60s initial delay for CI startup). On GitHub it also waits for every
+  required check of the base branch, including ones posted late.
 
 Both waiters are platform-agnostic — the same invocation works whether the
 repo detected as `github` or `gitea`.
@@ -57,9 +58,13 @@ repo detected as `github` or `gitea`.
    has armed it, so arm-triggered checks start
 8. Watch CI via `git-wait run watch` until it passes, fails, or merges
 9. Wait for merge via `git-wait pr wait` — an armed GitHub PR merges by itself;
-   on Gitea the flow never relies on a scheduled merge, so it merges once the
-   required checks are green
-10. Return to the default branch and `git pull`
+   on Gitea it merges once the required checks are green, unless the workflow
+   has its own merge job
+10. Watch the post-merge run on the merge commit
+11. Return to the default branch, `git pull`, and remove a merged worktree
+
+It also finishes the job after the built-in `/ship`, which never merges: ask it
+to merge and clean up.
 
 ## Dependencies
 

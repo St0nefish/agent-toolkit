@@ -28,7 +28,8 @@
 #
 #   git-wait pr wait   --branch NAME [--timeout 14400] [--idle-timeout 300] [--interval 15]
 #                      [--alert-interval 300]
-#     Block until the PR for BRANCH reaches a terminal state.
+#     Block until the PR for BRANCH reaches a terminal state. On GitHub a failed
+#     required check is "blocked".
 #     Output: "status: merged|closed|blocked|timeout|error" plus pr_number,
 #     url, duration, and (when relevant) reason.
 #
@@ -71,7 +72,8 @@
 # counted toward this deadline and polling continues, but after
 # --max-poll-failures N CONSECUTIVE failed polls (default 10; 0 disables) the
 # watch gives up with "status: error" and exit 4. A successful poll resets the
-# count.
+# count. On GitHub a required check still absent after every registered check
+# passed gets 3600s, or --no-run-timeout when given.
 #
 # --settle SECS (--sha only, error with --branch; default 0 = off; opt in with --settle 30 for workflow_run chains): once every run for the
 # commit is terminal and passing, keep polling SECS more before reporting pass,
@@ -431,6 +433,144 @@ _run_logs() {
 }
 
 # ---------------------------------------------------------------------------
+# Required checks (GitHub)
+#
+# statusCheckRollup lists only the checks registered so far. A required check
+# posted late (a status from a second workflow, dispatched after the first one
+# finishes) is absent from it, so "everything listed is green" is not "CI
+# passed". The base branch's required check names close that gap.
+# ---------------------------------------------------------------------------
+
+# Shared jq definitions over a PR view's statusCheckRollup. A cancelled check
+# counts as failed only once nothing is pending: a concurrency-cancelled run is
+# listed before its replacement has registered every job.
+# shellcheck disable=SC2016
+_JQ_CHECKS='
+  def entries: .statusCheckRollup // [];
+  def state: (if .__typename == "CheckRun" then (.conclusion // "") else (.state // "") end)
+    | if . == "" then "pending" else ascii_downcase end;
+  def hard: state | . == "failure" or . == "error" or . == "timed_out"
+    or . == "action_required" or . == "startup_failure";
+  def waiting: state | . == "pending" or . == "expected";
+  def failed: (any(entries[]; waiting)) as $busy
+    | entries[] | select(hard or (state == "cancelled" and ($busy | not)));
+  def summary:
+    if any(entries[]; hard) then "failure"
+    elif any(entries[]; waiting) then "pending"
+    elif any(entries[]; state == "cancelled") then "failure"
+    elif all(entries[]; state | . == "success" or . == "neutral" or . == "skipped") then "success"
+    else "pending" end;
+  def cname: .name // .context // "unknown";
+'
+
+# Run a `gh api` read for _required_checks. A repo that has no such protection
+# to read (404, or a plan without it) yields nothing; any other error fails.
+_gh_api_optional() {
+  local err out rc=0
+  err=$(mktemp)
+  out=$(GH_NO_COLOR=1 gh api "$1" 2>"$err") || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    if grep -qE 'HTTP 404|Upgrade to GitHub' "$err"; then rc=0; out=""; else cat "$err" >&2; fi
+  fi
+  rm -f "$err"
+  [[ $rc -eq 0 ]] && printf '%s' "$out"
+  return "$rc"
+}
+
+_required_checks_once() {
+  local base enc rules classic
+  base=$(GH_NO_COLOR=1 gh pr view "$1" --json baseRefName 2>/dev/null \
+    | jq -r '.baseRefName // empty' 2>/dev/null) || return 1
+  [[ -n "$base" ]] || return 1
+  enc=$(jq -rn --arg b "$base" '$b | @uri')
+  rules=$(_gh_api_optional "repos/{owner}/{repo}/rules/branches/$enc") || return 1
+  classic=$(_gh_api_optional "repos/{owner}/{repo}/branches/$enc") || return 1
+  rules=$(echo "$rules" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || return 1
+  classic=$(echo "$classic" | jq -r '.protection.required_status_checks.contexts // [] | .[]') || return 1
+  printf '%s\n%s\n' "$rules" "$classic" | sed '/^$/d' | sort -u
+}
+
+# Echo the required check names of a PR's base branch, one per line: rulesets
+# plus classic branch protection. Fails after 3 attempts.
+_required_checks() {
+  local try out
+  for try in 1 2 3; do
+    if out=$(_required_checks_once "$1"); then
+      printf '%s' "$out"
+      return 0
+    fi
+    [[ "$try" -eq 3 ]] || sleep 2
+  done
+  echo "git-wait: cannot read the required checks of PR #$1" >&2
+  return 1
+}
+
+# Keep only the newest rollup entry per check: a re-run or a second trigger on
+# the same head leaves the superseded CheckRun listed beside the current one.
+# A queued entry has no start time and counts as newest. A workflow on both
+# `push` and `pull_request` lists two same-named checks that do NOT supersede
+# each other; the rollup has no event, so look it up when an older entry from
+# another run that did not pass would be dropped. An unknown event keeps the entry.
+_latest_checks() {
+  local view ids id event events="{}"
+  view=$(cat)
+  [[ -n "$view" ]] || return 0
+  ids=$(echo "$view" | jq -r "$_JQ_CHECKS"'
+    def run: (.detailsUrl // "") | (capture("/actions/runs/(?<id>[0-9]+)") | .id) // "";
+    def started: .startedAt as $s
+      | if $s == null or ($s | startswith("0001")) then "9999" else $s end;
+    [entries | group_by([.__typename, .workflowName, cname])[] | sort_by(started)
+     | (last | run) as $newest
+     | select(any(.[:-1][]; (state | . != "success" and . != "neutral" and . != "skipped")
+                                     and run != "" and run != $newest))
+     | .[] | run | select(. != "")] | unique | .[]') || return 1
+  for id in $ids; do
+    event=$(GH_NO_COLOR=1 gh api "repos/{owner}/{repo}/actions/runs/$id" 2>/dev/null \
+      | jq -r '.event // empty' 2>/dev/null) || event=""
+    events=$(echo "$events" | jq -c --arg id "$id" --arg e "${event:-unknown-$id}" '.[$id] = $e')
+  done
+  echo "$view" | jq -c --argjson events "$events" '
+    def run: (.detailsUrl // "") | (capture("/actions/runs/(?<id>[0-9]+)") | .id) // "";
+    def started: .startedAt as $s
+      | if $s == null or ($s | startswith("0001")) then "9999" else $s end;
+    if has("statusCheckRollup") then
+      .statusCheckRollup |= ((. // [])
+        | group_by([.__typename, .workflowName, .name // .context, $events[run] // ""])
+        | map(sort_by(started) | last))
+    else . end'
+}
+
+# Comma-joined required checks ($2, newline list) absent from a PR view ($1).
+_missing_required() {
+  echo "$1" | jq -r --arg req "$2" '
+    [.statusCheckRollup // [] | .[] | .name // .context] as $have
+    | ($req | split("\n") | map(select(. != ""))) - $have | join(", ")'
+}
+
+# Comma-joined required checks ($2) that have failed in a PR view ($1).
+_failed_required() {
+  echo "$1" | jq -r --arg req "$2" "$_JQ_CHECKS"'
+    ($req | split("\n")) as $required
+    | [failed | cname | select(. as $n | $required | index($n))] | unique | join(", ")'
+}
+
+# Dump logs of the runs behind a PR view's failed checks. A failed status can
+# come from a run on another branch (dispatched from the default branch), so
+# take the run id from the check's own URL; fall back to the branch's newest run.
+_failed_check_logs() {
+  local view="$1" branch="$2" ids id
+  ids=$(echo "$view" | jq -r "$_JQ_CHECKS"'
+    [failed | (.detailsUrl // .targetUrl // "") | capture("/actions/runs/(?<id>[0-9]+)") | .id]
+    | unique | .[]' 2>/dev/null) || ids=""
+  [[ -n "$ids" ]] || ids=$(_run_list --branch "$branch" --limit 1 2>/dev/null | jq -r '.[0].id // empty') || true
+  [[ -n "$ids" ]] || return 0
+  echo "--- Failed job logs (last 80 lines per run) ---" >&2
+  for id in $ids; do
+    _run_logs "$id" --failed-only 2>/dev/null | tail -80 >&2 || true
+  done
+}
+
+# ---------------------------------------------------------------------------
 # Run helpers
 # ---------------------------------------------------------------------------
 
@@ -492,17 +632,9 @@ _ci_status() {
   local pr_number="$1" branch="$2" view_json run_status
   case "$PLATFORM" in
     github)
-      view_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json statusCheckRollup 2>/dev/null) || { echo "none"; return 0; }
-      echo "$view_json" | jq -r '
-        [.statusCheckRollup // [] | .[] |
-          if .__typename == "CheckRun" then
-            if .conclusion then (.conclusion | ascii_downcase) else "pending" end
-          else (.state // "pending" | ascii_downcase) end
-        ] |
-        if length == 0 then "none"
-        elif any(. == "failure" or . == "error" or . == "timed_out" or . == "action_required") then "failure"
-        elif all(. == "success" or . == "neutral" or . == "skipped") then "success"
-        else "pending" end' 2>/dev/null || echo "none"
+      view_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json statusCheckRollup 2>/dev/null | _latest_checks) || { echo "none"; return 0; }
+      echo "$view_json" | jq -r "$_JQ_CHECKS"'
+        if (entries | length) == 0 then "none" else summary end' 2>/dev/null || echo "none"
       ;;
     gitea)
       run_status=$(_run_list --branch "$branch" --limit 1 2>/dev/null | jq -r '.[0].status // "none"' 2>/dev/null) || run_status="none"
@@ -570,6 +702,11 @@ case "$cmd:$sub" in
     idle=0; idle_mark=0
     last_signal=""
     unknown_streak=0
+    required=""
+    required_known=true
+    if [[ "$PLATFORM" == "github" ]]; then
+      required=$(_required_checks "$pr_number") || { required=""; required_known=false; }
+    fi
 
     # Poll loop
     while true; do
@@ -629,6 +766,24 @@ case "$cmd:$sub" in
             echo "duration: ${elapsed}s"
             echo "reason: PR has merge conflicts" >&2
             exit 0
+          fi
+          # A failed required check never merges, and an armed PR would
+          # otherwise keep resetting the idle clock until the ceiling.
+          if [[ "$required_known" == "false" ]] && required=$(_required_checks_once "$pr_number"); then
+            required_known=true
+          fi
+          if [[ -n "$required" ]]; then
+            view_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json statusCheckRollup 2>/dev/null | _latest_checks) || view_json="{}"
+            failed_required=$(_failed_required "$view_json" "$required")
+            if [[ -n "$failed_required" ]]; then
+              echo "status: blocked"
+              echo "pr_number: $pr_number"
+              [[ -n "$pr_url" && "$pr_url" != "null" ]] && echo "url: $pr_url"
+              echo "duration: ${elapsed}s"
+              echo "reason: required check failed: $failed_required"
+              _failed_check_logs "$view_json" "$branch"
+              exit 0
+            fi
           fi
           # Still open — keep polling
           ;;
@@ -705,6 +860,9 @@ case "$cmd:$sub" in
     # How long to wait for the FIRST run to appear (counted from the end of
     # --initial-delay). Post-merge (--sha) workflows trigger by push/tag/
     # workflow_run and can queue minutes late, so that scope gets longer.
+    # A required check posted by a second workflow can take far longer to
+    # appear than a first run does (queue plus the run it waits on).
+    missing_timeout="${no_run_timeout:-3600}"
     if [[ -z "$no_run_timeout" ]]; then
       if [[ -n "$sha" ]]; then no_run_timeout=600; else no_run_timeout=900; fi
     fi
@@ -803,11 +961,18 @@ case "$cmd:$sub" in
       settle_start=-1; settle_ids=""
 
       while true; do
-        if ! sha_json=$(_run_list --sha "$sha" --limit 50); then
+        # gh pages up to the limit; scheduled runs pile up on a default-branch
+        # tip and would push the run being waited for off a short list.
+        sha_limit=50
+        [[ "$PLATFORM" == "github" ]] && sha_limit=500
+        if ! sha_json=$(_run_list --sha "$sha" --limit "$sha_limit"); then
           _poll_failed "commit ${sha:0:12}"
           continue
         fi
         poll_fails=0
+        # Scheduled and dispatched runs land on the tip commit without being
+        # caused by it (cron jobs, another PR's dispatched checks).
+        sha_json=$(echo "$sha_json" | jq -c '[.[] | select(.event != "schedule" and .event != "workflow_dispatch")]')
         sha_count=$(echo "$sha_json" | jq -r 'length' 2>/dev/null || echo 0)
 
         if [[ "$sha_count" -eq 0 ]]; then
@@ -978,8 +1143,15 @@ case "$cmd:$sub" in
     # initial delay.  If the PR already merged or CI already finished,
     # report immediately instead of waiting.
     _precheck_done=false
+    required=""
     if [[ "$use_pr" == "true" ]]; then
-      _pre_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json state,statusCheckRollup,url 2>/dev/null) || _pre_json="{}"
+      if ! required=$(_required_checks "$pr_number"); then
+        echo "status: error"
+        echo "duration: $(( SECONDS - _t0 ))s"
+        echo "reason: cannot read the required checks"
+        exit 4
+      fi
+      _pre_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json state,statusCheckRollup,url 2>/dev/null | _latest_checks) || _pre_json="{}"
       _pre_state=$(echo "$_pre_json" | jq -r '.state // "UNKNOWN" | ascii_downcase')
       [[ -z "$pr_url" || "$pr_url" == "null" ]] && pr_url=$(echo "$_pre_json" | jq -r '.url // ""')
 
@@ -998,22 +1170,10 @@ case "$cmd:$sub" in
         exit 0
       fi
 
-      _pre_checks=$(echo "$_pre_json" | jq -r '
-        [.statusCheckRollup // [] | .[] |
-          if .__typename == "CheckRun" then
-            if .conclusion then (.conclusion | ascii_downcase)
-            else "pending"
-            end
-          else (.state // "pending" | ascii_downcase)
-          end
-        ] |
-        if length == 0 then "pending"
-        elif any(. == "failure" or . == "error" or . == "timed_out" or . == "action_required") then "failure"
-        elif all(. == "success" or . == "neutral" or . == "skipped") then "success"
-        else "pending"
-        end')
+      _pre_checks=$(echo "$_pre_json" | jq -r "$_JQ_CHECKS"'
+          if (entries | length) == 0 then "pending" else summary end')
 
-      if [[ "$_pre_checks" == "success" ]]; then
+      if [[ "$_pre_checks" == "success" && -z "$(_missing_required "$_pre_json" "$required")" ]]; then
         echo "status: pass"
         [[ -n "$pr_url" && "$pr_url" != "null" ]] && echo "url: $pr_url"
         echo "duration: 0s"
@@ -1022,24 +1182,12 @@ case "$cmd:$sub" in
       fi
 
       if [[ "$_pre_checks" == "failure" ]]; then
-        _pre_failed=$(echo "$_pre_json" | jq -r '
-          [.statusCheckRollup // [] | .[] |
-            select(
-              (.__typename == "CheckRun" and .conclusion and
-                ((.conclusion | ascii_downcase) == "failure" or (.conclusion | ascii_downcase) == "error" or (.conclusion | ascii_downcase) == "timed_out")) or
-              (.__typename != "CheckRun" and .state and
-                ((.state | ascii_downcase) == "failure" or (.state | ascii_downcase) == "error"))
-            ) | .name // .context // "unknown"
-          ] | join(",")')
+        _pre_failed=$(echo "$_pre_json" | jq -r "$_JQ_CHECKS"'[failed | cname] | join(",")')
         echo "status: fail"
         [[ -n "$pr_url" && "$pr_url" != "null" ]] && echo "url: $pr_url"
         echo "duration: 0s"
         echo "failed_jobs: $_pre_failed"
-        run_id=$(_run_list --branch "$branch" --limit 1 2>/dev/null | jq -r '.[0].id // empty') || true
-        if [[ -n "$run_id" ]]; then
-          echo "--- Failed job logs (last 80 lines) ---" >&2
-          _run_logs "$run_id" --failed-only 2>/dev/null | tail -80 >&2 || true
-        fi
+        _failed_check_logs "$_pre_json" "$branch"
         exit 0
       fi
     else
@@ -1108,10 +1256,11 @@ case "$cmd:$sub" in
 
     if [[ "$use_pr" == "true" ]]; then
       echo "Watching PR #$pr_number for branch '$branch'..." >&2
+      missing_since=-1
 
       while true; do
         # A failed gh call is not "unknown" -- count it, cap consecutive failures.
-        if ! view_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json state,statusCheckRollup,url 2>/dev/null); then
+        if ! view_json=$(GH_NO_COLOR=1 gh pr view "$pr_number" --json state,statusCheckRollup,url 2>/dev/null | _latest_checks); then
           _poll_failed "PR #$pr_number"
           continue
         fi
@@ -1139,20 +1288,28 @@ case "$cmd:$sub" in
 
         # Summarize CI check statuses from statusCheckRollup
         # CheckRun: conclusion (SUCCESS/FAILURE/null if pending), StatusContext: state
-        checks_summary=$(echo "$view_json" | jq -r '
-          [.statusCheckRollup // [] | .[] |
-            if .__typename == "CheckRun" then
-              if .conclusion then (.conclusion | ascii_downcase)
-              else "pending"
-              end
-            else (.state // "pending" | ascii_downcase)
-            end
-          ] |
-          if length == 0 then "pending"
-          elif any(. == "failure" or . == "error" or . == "timed_out" or . == "action_required") then "failure"
-          elif all(. == "success" or . == "neutral" or . == "skipped") then "success"
-          else "pending"
-          end')
+        checks_summary=$(echo "$view_json" | jq -r "$_JQ_CHECKS"'
+          if (entries | length) == 0 then "pending" else summary end')
+
+        # Green so far, but a required check has not reported: still pending,
+        # for at most --no-run-timeout.
+        missing=""
+        [[ "$checks_summary" != "success" ]] || missing=$(_missing_required "$view_json" "$required")
+        if [[ -n "$missing" ]]; then
+          [[ "$missing_since" -ge 0 ]] || missing_since=$SECONDS
+          if [[ $(( SECONDS - missing_since )) -ge "$missing_timeout" ]]; then
+            echo "status: fail"
+            [[ -n "$pr_url" && "$pr_url" != "null" ]] && echo "url: $pr_url"
+            echo "duration: ${elapsed}s"
+            echo "failed_jobs: $missing"
+            echo "reason: required check never reported: $missing"
+            echo "git-wait: every registered check passed but '$missing' did not report within ${missing_timeout}s (is the PR armed for auto-merge, if the check needs that?)" >&2
+            exit 0
+          fi
+          checks_summary="pending"
+        else
+          missing_since=-1
+        fi
 
         echo "PR #$pr_number: state=$pr_state checks=$checks_summary (${elapsed}s elapsed)" >&2
 
@@ -1164,25 +1321,12 @@ case "$cmd:$sub" in
             exit 0
             ;;
           failure)
-            failed_names=$(echo "$view_json" | jq -r '
-              [.statusCheckRollup // [] | .[] |
-                select(
-                  (.__typename == "CheckRun" and .conclusion and
-                    ((.conclusion | ascii_downcase) == "failure" or (.conclusion | ascii_downcase) == "error" or (.conclusion | ascii_downcase) == "timed_out")) or
-                  (.__typename != "CheckRun" and .state and
-                    ((.state | ascii_downcase) == "failure" or (.state | ascii_downcase) == "error"))
-                ) | .name // .context // "unknown"
-              ] | join(",")')
+            failed_names=$(echo "$view_json" | jq -r "$_JQ_CHECKS"'[failed | cname] | join(",")')
             echo "status: fail"
             [[ -n "$pr_url" && "$pr_url" != "null" ]] && echo "url: $pr_url"
             echo "duration: ${elapsed}s"
             echo "failed_jobs: $failed_names"
-            # Try to fetch failed logs from the latest run
-            run_id=$(_run_list --branch "$branch" --limit 1 2>/dev/null | jq -r '.[0].id // empty') || true
-            if [[ -n "$run_id" ]]; then
-              echo "--- Failed job logs (last 80 lines) ---" >&2
-              _run_logs "$run_id" --failed-only 2>/dev/null | tail -80 >&2 || true
-            fi
+            _failed_check_logs "$view_json" "$branch"
             exit 0
             ;;
           pending)
@@ -1209,6 +1353,7 @@ case "$cmd:$sub" in
                 select(if .__typename == "CheckRun" then (.conclusion // "") == ""
                        else ((.state // "pending" | ascii_downcase) | . == "pending" or . == "expected") end)
                 | .name // .context // "unknown"] | unique | join(", ")')
+            [[ -z "$missing" ]] || pending_names="$missing (not reported yet)"
             _heartbeat "$elapsed" "PR #$pr_number checks pending: ${pending_names:-none registered yet}"
             ;;
         esac
